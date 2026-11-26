@@ -23,15 +23,18 @@
    3. [x] End-to-end ingest with a real Ollama model.
 7. [x] Implement setup-scoped query and dense retrieval, fetching canonical
    passage text and metadata from PostgreSQL by the returned IDs.
-   1. [ ] Select an earlier complete run: `raglab runs --setup` and
-      `raglab query --run`. Store the ingest source on the run. The corpus
-      checksum alone is not a usable name, so a previous corpus cannot be
-      queried after a newer ingest of the same setup.
 8. Add retrieval evaluation using dataset relevance labels:
    1. [x] Evaluator, `raglab evaluate`, and saved results
       (`data/sample/questions.jsonl` labels with answer spans).
    2. [x] First evaluation run with a real embedding model (needs the model
       installed and a complete ingest).
-9. Compare chunking profiles and record experiment results.
-10. Add hybrid retrieval, reranking, and late chunking as separate experiments.
+9. Make runs the context for search and evaluation
+   ([runs design](runs-design.md)):
+   1. [ ] Optional unique run name (`ingest --run-name`) and ingest source;
+      `raglab runs`; database migration.
+   2. [ ] One Qdrant collection per run.
+   3. [ ] `--run-id` and `--run-name` for `query` and `evaluate`.
+   4. [ ] `raglab reset` for one run.
+10. Compare chunking profiles and record experiment results.
+11. Add hybrid retrieval, reranking, and late chunking as separate experiments.
 

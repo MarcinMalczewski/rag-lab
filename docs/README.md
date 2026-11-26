@@ -14,6 +14,8 @@ may change as experiments produce evidence.
 - [CLI](cli.md) — commands for predefined RAG setups.
 - [Evaluation](evaluation.md) — how retrieval is scored and how to read the
   scores.
+- [Runs design](runs-design.md) — proposed: runs as the context for search
+  and evaluation, one Qdrant collection per run.
 - [Implementation plan](plan.md) — short milestone sequence.
 - [SQL schema analysis](sql-schema-analysis.md) — current tables, useful
   relationships, gaps, and a migration path for RAG experiments.
