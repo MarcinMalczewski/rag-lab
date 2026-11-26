@@ -16,11 +16,11 @@
 5. [x] Implement baseline token-window chunking profiles
    (`rag_lab.chunker`; tokens are approximated by words and punctuation).
 6. Add embedding providers and index document chunks in Qdrant:
-   1. [x] Ollama embedding client (batching, retries); tested against a mocked
-      API only.
+   1. [x] Ollama embedding client (batching, retries); unit tests use a mocked
+      API.
    2. [x] Qdrant indexing: one collection per embedding space, filterable
       payload, point IDs recorded in PostgreSQL, run marked complete.
-   3. [ ] End-to-end ingest with a real Ollama model (needs Ollama installed).
+   3. [x] End-to-end ingest with a real Ollama model.
 7. [x] Implement setup-scoped query and dense retrieval, fetching canonical
    passage text and metadata from PostgreSQL by the returned IDs.
    1. [ ] Select an earlier complete run: `raglab runs --setup` and
@@ -30,7 +30,8 @@
 8. Add retrieval evaluation using dataset relevance labels:
    1. [x] Evaluator, `raglab evaluate`, and saved results
       (`data/sample/questions.jsonl` labels with answer spans).
-   2. [ ] First evaluation run with a real embedding model (needs step 6.3).
+   2. [x] First evaluation run with a real embedding model (needs the model
+      installed and a complete ingest).
 9. Compare chunking profiles and record experiment results.
 10. Add hybrid retrieval, reranking, and late chunking as separate experiments.
 

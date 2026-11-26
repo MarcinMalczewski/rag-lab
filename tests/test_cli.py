@@ -11,6 +11,13 @@ from rag_lab.settings import get_settings
 from rag_lab.templates import source_checksum
 from rag_lab.vector_store import QdrantIndex
 
+
+@pytest.fixture(autouse=True)
+def wide_console(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep Rich from wrapping long paths and IDs that tests look for."""
+    monkeypatch.setenv("COLUMNS", "300")
+
+
 SAMPLE = str(Path(__file__).parents[1] / "data" / "sample" / "documents.jsonl")
 QUESTIONS = str(Path(__file__).parents[1] / "data" / "sample" / "questions.jsonl")
 
@@ -244,8 +251,8 @@ def test_evaluate_runs_and_saves_results(
 
     output = capsys.readouterr().out  # type: ignore[attr-defined]
     assert status == 0
-    assert "sample-A1" in output and "no answer expected" in output
-    assert "By group:" in output and "Saved evaluation" in output
+    assert "sample-A1" in output and "no answer" in output
+    assert "By group" in output and "Saved evaluation" in output
     settings = get_settings()
     with ProvenanceStore(settings.postgres_dsn, settings.provenance_schema) as store:
         run = store.latest_complete_run("nomic-naive-100-0")

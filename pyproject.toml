@@ -10,6 +10,7 @@ dependencies = [
     "pyarrow>=17",
     "pydantic-settings>=2.6",
     "qdrant-client>=1.12,<1.13",
+    "rich>=13",
 ]
 
 [project.optional-dependencies]

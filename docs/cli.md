@@ -20,6 +20,9 @@ uv run raglab query "What is late chunking?" --setup nomic-naive-100-0
 uv run raglab evaluate --setup nomic-naive-100-0 --questions data/sample/questions.jsonl
 ```
 
+Output is formatted with Rich; colors switch off when it is redirected. Colors
+and the score ranges that pick them are set in `src/rag_lab/theme.py`.
+
 ## Setup
 
 ```bash
@@ -108,7 +111,7 @@ embeds the chunks with the setup's embedding profile and indexes them in Qdrant,
 recording the run. Each step is printed. During embedding, a line is printed
 after every batch (`Embedded 32/12164 chunks`, and so on). Re-ingesting the
 same source does not duplicate anything. Setups whose chunking is not implemented (`late-chunking-v1`)
-only store the documents. More templates (`msmarco-passages`, `squad-contexts`,
+only store the documents. `--verbose` lists every loaded document. More templates (`msmarco-passages`, `squad-contexts`,
 `markdown-directory`) are planned.
 
 `parquet-documents` reads one document per row from a parquet file. The columns

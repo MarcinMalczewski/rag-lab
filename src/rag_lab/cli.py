@@ -6,6 +6,7 @@ from pathlib import Path
 
 import psycopg
 
+from rag_lab import output
 from rag_lab.chunker import chunk_document
 from rag_lab.chunks import Chunk
 from rag_lab.documents import Document
@@ -20,18 +21,14 @@ from rag_lab.sources import resolve_source
 from rag_lab.templates import get_template, list_templates, source_checksum
 from rag_lab.vector_store import QdrantIndex
 
-PREVIEW_CHARS = 300
-
 
 def _print_setups(_: argparse.Namespace) -> int:
-    for setup in list_setups():
-        print(f"{setup.id}: {setup.description}")
+    output.setups_table(list_setups())
     return 0
 
 
 def _print_templates(_: argparse.Namespace) -> int:
-    for template in list_templates():
-        print(f"{template.id}: {template.description}")
+    output.templates_table(list_templates())
     return 0
 
 
@@ -42,16 +39,7 @@ def _chunk_all(documents: list[Document], setup: Setup) -> dict[str, list[Chunk]
 def _ingest(args: argparse.Namespace) -> int:
     setup = get_setup(args.setup)
     template = get_template(args.template)
-    chunking = setup.chunking
-    print(
-        f"Setup:    {setup.id} ({chunking.strategy}, "
-        f"size {chunking.chunk_size_tokens}, overlap {chunking.chunk_overlap_tokens}, "
-        f"embedding {setup.embedding.id}: {setup.embedding.provider}/"
-        f"{setup.embedding.model}, {setup.embedding.dimensions} dims, "
-        f"{setup.retrieval_mode})"
-    )
-    print(f"Template: {template.id}")
-    print(f"Source:   {args.source}")
+    output.ingest_header(setup, template.id, args.source)
     settings = get_settings()
     source = resolve_source(
         args.source,
@@ -60,7 +48,7 @@ def _ingest(args: argparse.Namespace) -> int:
         timeout_seconds=settings.model_request_timeout_seconds,
     )
     if source != Path(args.source):
-        print(f"Cached:   {source}")
+        output.success(f"Cached: {source}")
 
     documents = template.load(source)
     chunks_by_document: dict[str, list[Chunk]] | None
@@ -71,30 +59,22 @@ def _ingest(args: argparse.Namespace) -> int:
         chunks_by_document = None
         chunk_note = f"Chunking skipped: {error}"
     words = sum(len(document.text.split()) for document in documents)
-    print(f"Loaded {len(documents)} documents ({words} words):")
-    for document in documents:
-        chunks = (
-            f", {len(chunks_by_document[document.document_id])} chunks"
-            if chunks_by_document
-            else ""
-        )
-        print(
-            f"  {document.document_id}  {document.title or '-'} "
-            f"({len(document.text.split())} words{chunks})"
-        )
+    output.success(f"Loaded {len(documents)} documents ({words} words)")
+    if args.verbose:
+        output.documents_table(documents, chunks_by_document)
     corpus_version = source_checksum(source)
-    print(f"Corpus version (source checksum): {corpus_version[:12]}")
+    output.success(f"Corpus version (source checksum): {corpus_version[:12]}")
     all_chunks = (
         [c for chunks in chunks_by_document.values() for c in chunks]
         if chunks_by_document
         else []
     )
     if chunks_by_document is not None:
-        print(f"Chunked into {len(all_chunks)} chunks (in memory).")
+        output.success(f"Chunked into {len(all_chunks)} chunks (in memory)")
     else:
-        print(chunk_note)
+        output.warning(chunk_note)
 
-    print(
+    output.muted(
         f"Connecting to PostgreSQL {settings.postgres_host}:{settings.postgres_port}"
         f"/{settings.postgres_db} (schema {settings.provenance_schema})..."
     )
@@ -103,29 +83,29 @@ def _ingest(args: argparse.Namespace) -> int:
             settings.postgres_dsn, settings.provenance_schema
         ) as store:
             store.register_setup(setup)
-            print(f"Registered setup {setup.id}.")
+            output.success(f"Registered setup {setup.id}")
             run_id = store.start_run(setup.id, template.id, corpus_version)
-            print(f"Started run {run_id}.")
+            output.success(f"Started run {run_id}")
             existing = store.count_documents(corpus_version)
             store.save_documents(corpus_version, documents)
-            print(
+            output.success(
                 f"Stored {len(documents)} documents "
-                f"({len(documents) - existing} new, {existing} already stored)."
+                f"({len(documents) - existing} new, {existing} already stored)"
             )
             if not all_chunks:
                 store.finish_run(run_id, "documents_stored")
-                print("Run finished with status documents_stored.")
+                output.success("Run finished with status documents_stored.")
                 return 0
             try:
                 _index(setup, run_id, corpus_version, all_chunks, store, settings)
             except Exception as error:
                 store.finish_run(run_id, "failed")
-                print(f"Indexing failed, run marked failed: {error}")
+                output.error(f"Indexing failed, run marked failed: {error}")
                 return 1
             store.finish_run(run_id)
-            print("Run finished with status complete.")
+            output.success("Run finished with status complete.")
     except psycopg.OperationalError as error:
-        print(f"Cannot reach PostgreSQL (is ./start.sh running?): {error}")
+        output.error(f"Cannot reach PostgreSQL (is ./start.sh running?): {error}")
         return 1
     return 0
 
@@ -140,44 +120,40 @@ def _index(
 ) -> None:
     profile = setup.embedding
     embedder = get_embedder(settings, profile)
-    print(
+    output.muted(
         f"Embedding {len(chunks)} chunks with {profile.provider}/{profile.model} "
         f"(batch size {settings.embedding_batch_size})..."
     )
-
-    def _report(done: int, total: int) -> None:
-        print(f"Embedded {done}/{total} chunks", flush=True)
-
     index = QdrantIndex(settings.qdrant_url, settings.qdrant_api_key)
     try:
-        result = index_chunks(
-            chunks,
-            setup,
-            run_id,
-            corpus_version,
-            embedder,
-            index,
-            on_progress=_report,
-        )
+        with output.embedding_progress(len(chunks)) as on_progress:
+            result = index_chunks(
+                chunks,
+                setup,
+                run_id,
+                corpus_version,
+                embedder,
+                index,
+                on_progress=on_progress,
+            )
     finally:
         index.close()
     state = "created" if result.created_collection else "existing"
-    print(
+    output.success(
         f"Qdrant collection {result.collection} ({state}, "
-        f"{result.dimensions} dimensions)."
+        f"{result.dimensions} dimensions)"
     )
     store.add_vector_refs(run_id, result.collection, result.point_ids)
-    print(
+    output.success(
         f"Indexed {len(result.point_ids)} points; verified in Qdrant and "
-        "recorded in PostgreSQL."
+        "recorded in PostgreSQL"
     )
 
 
 def _query(args: argparse.Namespace) -> int:
     setup = get_setup(args.setup)
     settings = get_settings()
-    print(f"Setup: {setup.id} (embedding {setup.embedding.id})")
-    print(f"Query: {args.query!r} (top {args.top_k})")
+    output.query_header(setup, args.query, args.top_k)
     try:
         with ProvenanceStore(
             settings.postgres_dsn, settings.provenance_schema
@@ -191,41 +167,17 @@ def _query(args: argparse.Namespace) -> int:
             finally:
                 index.close()
     except psycopg.OperationalError as error:
-        print(f"Cannot reach PostgreSQL (is ./start.sh running?): {error}")
+        output.error(f"Cannot reach PostgreSQL (is ./start.sh running?): {error}")
         return 1
     except (ValueError, EmbeddingError) as error:
-        print(f"Query failed: {error}")
+        output.error(f"Query failed: {error}")
         return 1
-    print(
+    output.muted(
         f"Searched run {result.run_id} (corpus {result.corpus_version[:12]}) "
         f"in collection {result.collection}."
     )
-    if not result.passages:
-        print("No results.")
-    for passage in result.passages:
-        preview = " ".join(passage.text.split())
-        if len(preview) > PREVIEW_CHARS:
-            preview = preview[:PREVIEW_CHARS] + "..."
-        print(
-            f"\n{passage.rank}. score {passage.score:.4f}  {passage.document_id}  "
-            f"{passage.title or '-'}  [chars {passage.start_char}-{passage.end_char}]"
-        )
-        print(f"   {preview}")
+    output.passages(result.passages)
     return 0
-
-
-def _percent(value: float | None) -> str:
-    return "-" if value is None else f"{value:.2f}"
-
-
-def _print_metrics(label: str, metrics: dict[str, float]) -> None:
-    print(
-        f"  {label:<8} n={int(metrics['questions']):<3} "
-        f"recall {_percent(metrics['recall'])}  "
-        f"precision {_percent(metrics['precision'])}  "
-        f"hit {_percent(metrics['hit_rate'])}  mrr {_percent(metrics['mrr'])}  "
-        f"ndcg {_percent(metrics['ndcg'])}"
-    )
 
 
 def _evaluate(args: argparse.Namespace) -> int:
@@ -233,8 +185,8 @@ def _evaluate(args: argparse.Namespace) -> int:
     path = Path(args.questions)
     questions = load_questions(path)
     settings = get_settings()
-    print(f"Setup: {setup.id} (embedding {setup.embedding.id})")
-    print(f"Questions: {path} ({len(questions)} questions), top {args.top_k}")
+    output.info(f"Setup: {setup.id} (embedding {setup.embedding.id})")
+    output.info(f"Questions: {path} ({len(questions)} questions), top {args.top_k}")
     try:
         with ProvenanceStore(
             settings.postgres_dsn, settings.provenance_schema
@@ -260,44 +212,21 @@ def _evaluate(args: argparse.Namespace) -> int:
                 result_details(report),
             )
     except psycopg.OperationalError as error:
-        print(f"Cannot reach PostgreSQL (is ./start.sh running?): {error}")
+        output.error(f"Cannot reach PostgreSQL (is ./start.sh running?): {error}")
         return 1
     except (ValueError, EmbeddingError) as error:
-        print(f"Evaluation failed: {error}")
+        output.error(f"Evaluation failed: {error}")
         return 1
-    print(f"Run {report.run_id} (corpus {report.corpus_version[:12]}).\n")
-    for result in report.results:
-        if result.answerable:
-            print(
-                f"  {result.question_id:<12} recall {_percent(result.recall)}  "
-                f"precision {_percent(result.precision)}  "
-                f"first relevant rank {result.first_relevant_rank or '-'}  "
-                f"ndcg {_percent(result.ndcg)}"
-            )
-        else:
-            print(
-                f"  {result.question_id:<12} no answer expected, "
-                f"top score {_percent(result.top_score)}"
-            )
-    summary = report.summary
-    print("\nBy group:")
-    for name, metrics in summary["groups"].items():
-        _print_metrics(name, metrics)
-    if summary["overall"]:
-        print("Overall:")
-        _print_metrics("all", summary["overall"])
-    print(
-        f"Mean top score: answerable {_percent(summary['mean_top_score_answerable'])},"
-        f" no-answer {_percent(summary['mean_top_score_no_answer'])}."
-    )
-    print(f"Saved evaluation {evaluation_id}.")
+    output.muted(f"Run {report.run_id} (corpus {report.corpus_version[:12]}).")
+    output.evaluation_report(report)
+    output.success(f"Saved evaluation {evaluation_id}")
     return 0
 
 
 def _not_implemented(args: argparse.Namespace) -> int:
     if hasattr(args, "setup"):
         get_setup(args.setup)
-    print(f"{args.command} is not implemented yet.")
+    output.warning(f"{args.command} is not implemented yet.")
     return 0
 
 
@@ -318,6 +247,9 @@ def build_parser() -> argparse.ArgumentParser:
     ingest_parser.add_argument("source")
     ingest_parser.add_argument("--template", required=True)
     ingest_parser.add_argument("--setup", required=True)
+    ingest_parser.add_argument(
+        "--verbose", action="store_true", help="List every loaded document."
+    )
     ingest_parser.set_defaults(handler=_ingest)
 
     query_parser = commands.add_parser("query", help="Query an indexed setup.")
