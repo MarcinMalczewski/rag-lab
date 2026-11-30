@@ -1,12 +1,11 @@
-"""Setup-scoped dense retrieval: Qdrant finds chunks, PostgreSQL supplies text."""
+"""Run-scoped dense retrieval: Qdrant finds chunks, PostgreSQL supplies text."""
 
 from dataclasses import dataclass
 from typing import Any
 
 from rag_lab.embeddings import Embedder
-from rag_lab.provenance import ProvenanceStore
-from rag_lab.setups import Setup
-from rag_lab.vector_store import QdrantIndex, collection_name
+from rag_lab.provenance import ProvenanceStore, Run
+from rag_lab.vector_store import QdrantIndex
 
 
 @dataclass(frozen=True)
@@ -34,25 +33,28 @@ class SearchResult:
     passages: list[Passage]
 
 
-def search_setup(
+def search_run(
     query: str,
-    setup: Setup,
+    run: Run,
     embedder: Embedder,
     index: QdrantIndex,
     store: ProvenanceStore,
     top_k: int = 5,
 ) -> SearchResult:
-    """Embed the query and return the best passages of the setup's latest
-    complete run, with text and metadata read from PostgreSQL."""
-    run = store.latest_complete_run(setup.id)
-    if run is None:
-        raise ValueError(
-            f"Setup '{setup.id}' has no complete run; run `raglab ingest` first."
-        )
-    run_id, corpus_version = run
+    """Embed the query and return the best passages of one complete run, with
+    text and metadata read from PostgreSQL.
+
+    The embedder must belong to the run's setup.
+    """
+    if run.collection is None or run.corpus_version is None:
+        raise ValueError(f"Run {run.run_id} has nothing to search.")
+    run_id, corpus_version, collection = (
+        run.run_id,
+        run.corpus_version,
+        run.collection,
+    )
     (vector,) = embedder.embed([query])
-    collection = collection_name(setup.embedding.model, len(vector))
-    hits = index.search(collection, vector, top_k, setup_id=setup.id, run_id=run_id)
+    hits = index.search(collection, vector, top_k, run_id=run_id)
     documents = store.get_documents(
         corpus_version, sorted({str(hit.payload["document_id"]) for hit in hits})
     )

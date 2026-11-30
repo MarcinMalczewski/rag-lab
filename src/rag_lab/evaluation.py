@@ -9,8 +9,8 @@ from typing import Any
 
 from rag_lab.chunker import chunk_document
 from rag_lab.embeddings import Embedder
-from rag_lab.provenance import ProvenanceStore
-from rag_lab.retrieval import Passage, search_setup
+from rag_lab.provenance import ProvenanceStore, Run
+from rag_lab.retrieval import Passage, search_run
 from rag_lab.setups import Setup
 from rag_lab.vector_store import QdrantIndex
 
@@ -213,21 +213,19 @@ def summarize(results: list[QuestionResult]) -> dict[str, Any]:
     }
 
 
-def evaluate_setup(
+def evaluate_run(
     questions: list[Question],
+    run: Run,
     setup: Setup,
     embedder: Embedder,
     index: QdrantIndex,
     store: ProvenanceStore,
     top_k: int = 5,
 ) -> EvaluationReport:
-    """Run every question against the setup's latest complete run."""
-    run = store.latest_complete_run(setup.id)
-    if run is None:
-        raise ValueError(
-            f"Setup '{setup.id}' has no complete run; run `raglab ingest` first."
-        )
-    run_id, corpus_version = run
+    """Run every question against one complete run; `setup` is the run's setup."""
+    if run.corpus_version is None:
+        raise ValueError(f"Run {run.run_id} has no corpus.")
+    run_id, corpus_version = run.run_id, run.corpus_version
     check_labels(questions, store, corpus_version)
     documents = store.get_documents(
         corpus_version, sorted({s.document_id for q in questions for s in q.relevant})
@@ -244,8 +242,8 @@ def evaluate_setup(
             for document_id, document_chunks in chunks.items()
             for chunk in document_chunks
         )
-        passages = search_setup(
-            question.text, setup, embedder, index, store, top_k
+        passages = search_run(
+            question.text, run, embedder, index, store, top_k
         ).passages
         results.append(evaluate_question(question, passages, relevant_chunks))
     return EvaluationReport(run_id, corpus_version, top_k, results, summarize(results))

@@ -8,17 +8,21 @@ ingests one source and then queries that source.
 
 Sections: [Setup](#setup) · [Discovering setups and templates](#discovering-setups-and-templates) ·
 [Corpus examples](#corpus-examples) · [Ingestion](#ingestion) · [Querying](#querying) ·
-[Evaluation](#evaluation) · [Status and reset](#status-and-reset) · [Development](#development)
+[Evaluation](#evaluation) · [Runs](#runs) · [Reset and status](#reset-and-status) ·
+[Development](#development)
 
 Typical flow (copy and paste):
 
 ```bash
 uv sync
 ./start.sh
-uv run raglab ingest data/sample/documents.jsonl --template jsonl-documents --setup nomic-naive-100-0
-uv run raglab query "What is late chunking?" --setup nomic-naive-100-0
-uv run raglab evaluate --setup nomic-naive-100-0 --questions data/sample/questions.jsonl
+uv run raglab ingest data/sample/documents.jsonl --template jsonl-documents --setup nomic-naive-100-0 --run-name sample-flow
+uv run raglab query "What is late chunking?" --run-name sample-flow
+uv run raglab evaluate --run-name sample-flow --questions data/sample/questions.jsonl
 ```
+
+Run names are unique: to paste this again, first run
+`uv run raglab reset --run-name sample-flow` or choose another name.
 
 Output is formatted with Rich; colors switch off when it is redirected. Colors
 and the score ranges that pick them are set in `src/rag_lab/theme.py`.
@@ -59,10 +63,9 @@ not implemented. `templates` lists the valid values for `--template`:
 
 ## Corpus examples
 
-Each block ingests one corpus and then queries it. The question matches that
-corpus. `query` searches the newest complete run of the setup, so ingest the
-corpus you want to search. A later ingest of the same setup is the one that
-gets searched.
+Each block ingests one corpus into a named run and then queries that run. The
+question matches the corpus. Names must be unique, so pick another name (or
+reset the run) to ingest a corpus again.
 
 ### Sample JSONL
 
@@ -70,8 +73,8 @@ Ten local documents: retrieval methods, the first ascent of Everest, filter
 coffee, and photosynthesis. File: `data/sample/documents.jsonl`.
 
 ```bash
-uv run raglab ingest data/sample/documents.jsonl --template jsonl-documents --setup nomic-naive-100-0
-uv run raglab query "What is late chunking?" --setup nomic-naive-100-0
+uv run raglab ingest data/sample/documents.jsonl --template jsonl-documents --setup nomic-naive-100-0 --run-name sample
+uv run raglab query "What is late chunking?" --run-name sample
 ```
 
 ### NFCorpus
@@ -82,8 +85,9 @@ Nutrition articles (BeIR). One document per row, columns `_id`, `text`, `title`.
 uv run raglab ingest \
   https://huggingface.co/datasets/BeIR/nfcorpus/resolve/main/corpus/corpus-00000-of-00001.parquet \
   --template parquet-documents \
-  --setup nomic-naive-100-0
-uv run raglab query "Does drinking coffee affect health?" --setup nomic-naive-100-0
+  --setup nomic-naive-100-0 \
+  --run-name nfcorpus
+uv run raglab query "Does drinking coffee affect health?" --run-name nfcorpus
 ```
 
 ### SciFact
@@ -94,23 +98,28 @@ Scientific paper abstracts (BeIR). Same columns and template as NFCorpus.
 uv run raglab ingest \
   https://huggingface.co/datasets/BeIR/scifact/resolve/main/corpus/corpus-00000-of-00001.parquet \
   --template parquet-documents \
-  --setup nomic-naive-100-0
-uv run raglab query "How does obesity lead to insulin resistance?" --setup nomic-naive-100-0
+  --setup nomic-naive-100-0 \
+  --run-name scifact
+uv run raglab query "How does obesity lead to insulin resistance?" --run-name scifact
 ```
 
 ## Ingestion
 
 ```bash
-uv run raglab ingest data/sample/documents.jsonl --template jsonl-documents --setup nomic-naive-100-0
+uv run raglab ingest data/sample/documents.jsonl --template jsonl-documents --setup nomic-naive-100-0 --run-name sample-100
 ```
 
 Needs: `./start.sh`, and the setup's embedding model (see [Setup](#setup)).
 
 Loads the documents with the template, saves them to PostgreSQL, chunks them,
 embeds the chunks with the setup's embedding profile and indexes them in Qdrant,
-recording the run. Each step is printed. During embedding, a line is printed
-after every batch (`Embedded 32/12164 chunks`, and so on). Re-ingesting the
-same source does not duplicate anything. Setups whose chunking is not implemented (`late-chunking-v1`)
+recording the run. Each step is printed, and the last line is the `run_id`. During embedding, a line is printed
+after every batch (`Embedded 32/12164 chunks`, and so on). Every ingest creates a
+new run with its own Qdrant collection (`run-<run_id>`), so earlier runs are never
+overwritten; documents of an identical source are stored once. `--run-name` is
+optional: lowercase letters, digits, `-` and `_`, unique among runs that have not
+failed. A run that fails or is interrupted is marked `failed` and
+its partial collection is dropped. Setups whose chunking is not implemented (`late-chunking-v1`)
 only store the documents. `--verbose` lists every loaded document. More templates (`msmarco-passages`, `squad-contexts`,
 `markdown-directory`) are planned.
 
@@ -124,44 +133,63 @@ The NFCorpus and SciFact commands are in [Corpus examples](#corpus-examples).
 ## Querying
 
 ```bash
-uv run raglab query "What is late chunking?" --setup nomic-naive-100-0 --top-k 5
+uv run raglab query "What is late chunking?" --run-name sample --top-k 5
 ```
 
-Needs: a complete run for the setup (ingest first). Questions for each corpus
-are in [Corpus examples](#corpus-examples).
+Needs: a complete run (ingest first). Questions for each corpus are in
+[Corpus examples](#corpus-examples).
 
-Searches only that setup's newest complete run and prints the `--top-k`
-(default 5) best passages with score, document, character range and a text
-preview. An earlier corpus ingested with the same setup stays in the collection
-and is not searched. Query prefixes (`search_query:`) are not applied yet.
+Choose the run with exactly one of `--run-id`, `--run-name`, or `--setup` (that
+setup's newest complete run). The setup, and so the embedding model, comes from
+the run. Prints the run used and the `--top-k` (default 5) best passages with
+score, document, character range and a text preview. Query prefixes
+(`search_query:`) are not applied yet.
 
 ## Evaluation
 
 ```bash
-uv run raglab evaluate --setup nomic-naive-100-0 --questions data/sample/questions.jsonl --top-k 5
+uv run raglab evaluate --run-name sample --questions data/sample/questions.jsonl --top-k 5
 ```
 
-Needs: a complete run for the setup, and a questions file whose labels match the
-ingested corpus.
+Needs: a complete run whose corpus matches the labels in the questions file.
+Takes `--run-id`, `--run-name` or `--setup`, like `query`.
 
-Runs every labelled question against the setup and scores the retrieved chunks
+Runs every labelled question against the run and scores the retrieved chunks
 against the labelled answer spans (recall, precision, first relevant rank, hit
-rate, MRR, nDCG). Run it once per setup to compare them. How it works and how to
-read the scores: [Evaluation](evaluation.md).
+rate, MRR, nDCG). Run it once per run you want to compare. How it works and how
+to read the scores: [Evaluation](evaluation.md).
 
-## Status and reset
-
-Not implemented yet; both commands only validate the setup and print a message.
+## Runs
 
 ```bash
-uv run raglab status
-uv run raglab reset --setup nomic-naive-100-0
+uv run raglab runs
 ```
 
-`status` is meant to show each setup's indexed document and vector counts, target
-collection, last ingestion time and readiness. `reset` is meant to remove only
-the vectors and index metadata of the selected setup, so it can be re-indexed
-cleanly. It should ask for confirmation, and `--yes` may skip it for automation.
+Lists every run: name, run ID, setup, source, status, start time and point count.
+Only `complete` runs can be searched. `unavailable` marks an old complete run
+whose points were overwritten before each run had its own collection.
+
+## Reset and status
+
+```bash
+uv run raglab reset --run-name sample
+```
+
+**Permanently deletes** one run: its vectors, its record and its evaluations.
+It always asks for confirmation, and anything but `y` cancels. Stored documents
+are kept, because other runs may share them. The name can then be reused. Choose
+the run with `--run-id` or `--run-name`; `--run-name` finds the run holding the
+name, and failed runs are chosen with `--run-id`.
+
+```bash
+uv run raglab reset --all
+```
+
+Deletes **every** run, including failed and running ones, with all vectors and
+evaluations. It lists the runs and needs two confirmations: answer `y`, then type
+`all`. Stored documents are kept. Do not use it while an ingest is running.
+
+`raglab status` is not implemented yet.
 
 ## Development
 

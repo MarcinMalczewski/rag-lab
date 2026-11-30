@@ -83,6 +83,9 @@ for people; the full immutable configuration is the source of truth.
 
 ## Managing experiments in Qdrant
 
+> The implementation uses one collection per run; see the
+> [runs design](runs-design.md).
+
 There are two useful isolation boundaries:
 
 1. **Collection per compatible embedding space.** A collection should contain

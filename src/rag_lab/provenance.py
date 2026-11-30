@@ -1,6 +1,8 @@
 """Minimal PostgreSQL provenance store for setups, runs, and vector references."""
 
-from dataclasses import asdict
+import uuid
+from dataclasses import asdict, dataclass
+from datetime import datetime
 from typing import Any, Self
 
 import psycopg
@@ -51,6 +53,42 @@ CREATE TABLE IF NOT EXISTS {schema}.vector_refs (
 );
 """
 
+# Brings tables created by earlier versions up to date; safe to repeat.
+_MIGRATIONS = """
+ALTER TABLE {schema}.runs
+    ADD COLUMN IF NOT EXISTS name TEXT,
+    ADD COLUMN IF NOT EXISTS source TEXT,
+    ADD COLUMN IF NOT EXISTS collection TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS runs_active_name
+    ON {schema}.runs (name) WHERE status <> 'failed';
+UPDATE {schema}.runs AS r SET collection = v.collection
+    FROM (SELECT DISTINCT run_id, collection FROM {schema}.vector_refs) AS v
+    WHERE r.run_id = v.run_id AND r.collection IS NULL;
+"""
+
+_SELECT_RUNS = (
+    "SELECT r.run_id, r.name, r.setup_id, r.template_id, r.corpus_version, "
+    "r.source, r.collection, r.status, r.started_at, "
+    "(SELECT count(*) FROM {schema}.vector_refs v WHERE v.run_id = r.run_id) "
+    "FROM {schema}.runs r "
+)
+
+
+@dataclass(frozen=True)
+class Run:
+    """One ingest: what was loaded, how, and where its vectors are."""
+
+    run_id: str
+    name: str | None
+    setup_id: str
+    template_id: str
+    corpus_version: str | None
+    source: str | None
+    collection: str | None
+    status: str
+    started_at: datetime
+    points: int
+
 
 class ProvenanceStore:
     """Records which setups, runs, and Qdrant points exist."""
@@ -62,6 +100,7 @@ class ProvenanceStore:
             sql.SQL("CREATE SCHEMA IF NOT EXISTS {}").format(self._schema)
         )
         self._conn.execute(sql.SQL(_TABLES).format(schema=self._schema))
+        self._conn.execute(sql.SQL(_MIGRATIONS).format(schema=self._schema))
 
     def __enter__(self) -> Self:
         return self
@@ -136,18 +175,37 @@ class ProvenanceStore:
         return [Document(str(i), str(t), title, meta) for i, t, title, meta in rows]
 
     def start_run(
-        self, setup_id: str, template_id: str, corpus_version: str | None = None
+        self,
+        setup_id: str,
+        template_id: str,
+        corpus_version: str | None = None,
+        *,
+        name: str | None = None,
+        source: str | None = None,
     ) -> str:
-        """Create a running run for a registered setup and return its ID."""
-        row = self._conn.execute(
-            self._q(
-                "INSERT INTO {schema}.runs (setup_id, template_id, corpus_version) "
-                "VALUES (%s, %s, %s) RETURNING run_id"
-            ),
-            (setup_id, template_id, corpus_version),
-        ).fetchone()
+        """Create a running run for a registered setup and return its ID.
+
+        Raises ValueError when the name belongs to a run that has not failed.
+        """
+        try:
+            row = self._conn.execute(
+                self._q(
+                    "INSERT INTO {schema}.runs "
+                    "(setup_id, template_id, corpus_version, name, source) "
+                    "VALUES (%s, %s, %s, %s, %s) RETURNING run_id"
+                ),
+                (setup_id, template_id, corpus_version, name, source),
+            ).fetchone()
+        except psycopg.errors.UniqueViolation as error:
+            raise ValueError(f"Run name '{name}' is already in use.") from error
         assert row is not None
         return str(row[0])
+
+    def set_corpus_version(self, run_id: str, corpus_version: str) -> None:
+        self._conn.execute(
+            self._q("UPDATE {schema}.runs SET corpus_version = %s WHERE run_id = %s"),
+            (corpus_version, run_id),
+        )
 
     def finish_run(self, run_id: str, status: str = "complete") -> None:
         self._conn.execute(
@@ -158,17 +216,60 @@ class ProvenanceStore:
             (status, run_id),
         )
 
-    def latest_complete_run(self, setup_id: str) -> tuple[str, str] | None:
-        """Return (run_id, corpus_version) of the newest complete run, if any."""
-        row = self._conn.execute(
-            self._q(
-                "SELECT run_id, corpus_version FROM {schema}.runs "
-                "WHERE setup_id = %s AND status = 'complete' "
-                "ORDER BY finished_at DESC LIMIT 1"
-            ),
+    def _runs(self, clause: str, parameters: tuple[str, ...] = ()) -> list[Run]:
+        rows = self._conn.execute(self._q(_SELECT_RUNS + clause), parameters).fetchall()
+        return [
+            Run(str(row[0]), *row[1:9], points=int(row[9]))  # type: ignore[misc]
+            for row in rows
+        ]
+
+    def list_runs(self) -> list[Run]:
+        """Return every run, oldest first."""
+        return self._runs("ORDER BY r.started_at")
+
+    def get_run(self, run_id: str) -> Run | None:
+        try:
+            uuid.UUID(run_id)
+        except ValueError:
+            return None
+        runs = self._runs("WHERE r.run_id = %s", (run_id,))
+        return runs[0] if runs else None
+
+    def get_run_by_name(self, name: str) -> Run | None:
+        """Return the run holding a name: the one that has not failed."""
+        runs = self._runs("WHERE r.name = %s AND r.status <> 'failed'", (name,))
+        return runs[0] if runs else None
+
+    def latest_complete_run(self, setup_id: str) -> Run | None:
+        """Return the newest complete run of a setup that still has vectors."""
+        runs = self._runs(
+            "WHERE r.setup_id = %s AND r.status = 'complete' "
+            "AND r.collection IS NOT NULL ORDER BY r.finished_at DESC LIMIT 1",
             (setup_id,),
+        )
+        return runs[0] if runs else None
+
+    def count_evaluations(self, run_id: str) -> int:
+        row = self._conn.execute(
+            self._q("SELECT count(*) FROM {schema}.evaluations WHERE run_id = %s"),
+            (run_id,),
         ).fetchone()
-        return None if row is None else (str(row[0]), str(row[1]))
+        assert row is not None
+        return int(row[0])
+
+    def delete_run(self, run_id: str) -> None:
+        """Delete a run with its evaluations and point records.
+
+        Documents stay: other runs of the same corpus share them.
+        """
+        with self._conn.transaction():
+            for table in ("vector_refs", "evaluations", "runs"):
+                self._conn.execute(
+                    sql.SQL("DELETE FROM {}.{} WHERE run_id = %s").format(
+                        self._schema, sql.Identifier(table)
+                    ),
+                    (run_id,),
+                )
 
     def get_documents(
         self, corpus_version: str, document_ids: list[str]
@@ -243,6 +344,11 @@ class ProvenanceStore:
     def add_vector_refs(
         self, run_id: str, collection: str, point_ids: list[str]
     ) -> None:
+        """Record a run's points and the collection that holds them."""
+        self._conn.execute(
+            self._q("UPDATE {schema}.runs SET collection = %s WHERE run_id = %s"),
+            (collection, run_id),
+        )
         with self._conn.cursor() as cursor:
             cursor.executemany(
                 self._q(

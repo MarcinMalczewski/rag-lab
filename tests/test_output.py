@@ -58,3 +58,15 @@ def test_progress_prints_lines_when_not_a_terminal(
 
     printed = capsys.readouterr().out
     assert "Embedded 2/4 chunks" in printed and "Embedded 4/4 chunks" in printed
+
+
+def test_result_tables_number_their_rows(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("COLUMNS", "200")
+
+    output.documents_table([Document("first", "x"), Document("second", "y")], None)
+
+    rows = [line.split() for line in capsys.readouterr().out.splitlines()]
+    assert ["1", "first"] in [row[:2] for row in rows]
+    assert ["2", "second"] in [row[:2] for row in rows]

@@ -7,8 +7,9 @@ from conftest import FakeEmbedder, unique_id
 from rag_lab.chunker import chunk_document
 from rag_lab.documents import Document
 from rag_lab.indexing import index_chunks
-from rag_lab.provenance import ProvenanceStore
-from rag_lab.retrieval import search_setup
+from rag_lab.provenance import ProvenanceStore, Run
+from rag_lab.retrieval import SearchResult, search_run
+from rag_lab.runs import searchable_run
 from rag_lab.settings import get_settings
 from rag_lab.setups import Setup, get_setup
 from rag_lab.vector_store import QdrantIndex
@@ -41,7 +42,7 @@ def ingest(
     index: QdrantIndex,
     setup: Setup,
     status: str = "complete",
-) -> str:
+) -> Run:
     corpus = unique_id("corpus")
     store.register_setup(setup)
     run_id = store.start_run(setup.id, "test", corpus)
@@ -50,20 +51,33 @@ def ingest(
     result = index_chunks(chunks, setup, run_id, corpus, EMBEDDER, index)
     store.add_vector_refs(run_id, result.collection, result.point_ids)
     store.finish_run(run_id, status)
-    return run_id
+    run = store.get_run(run_id)
+    assert run is not None
+    return run
+
+
+def search_setup(
+    query: str,
+    setup: Setup,
+    index: QdrantIndex,
+    store: ProvenanceStore,
+    top_k: int = 5,
+) -> SearchResult:
+    run = searchable_run(store, setup_id=setup.id)
+    return search_run(query, run, EMBEDDER, index, store, top_k)
 
 
 def test_exact_chunk_text_is_the_top_hit_with_postgres_text(
     store: ProvenanceStore, index: QdrantIndex
 ) -> None:
     setup = new_setup()
-    run_id = ingest(store, index, setup)
+    run = ingest(store, index, setup)
     chunk = chunk_document(DOCUMENTS[1], setup)[1]
 
-    result = search_setup(chunk.text, setup, EMBEDDER, index, store, top_k=3)
+    result = search_setup(chunk.text, setup, index, store, top_k=3)
 
     top = result.passages[0]
-    assert result.run_id == run_id and len(result.passages) == 3
+    assert result.run_id == run.run_id and len(result.passages) == 3
     assert (top.rank, top.chunk_id, top.document_id) == (1, chunk.chunk_id, "b")
     assert top.score == pytest.approx(1.0, abs=1e-4)
     assert top.text == chunk.text == DOCUMENTS[1].text[top.start_char : top.end_char]
@@ -72,17 +86,19 @@ def test_exact_chunk_text_is_the_top_hit_with_postgres_text(
     assert scores == sorted(scores, reverse=True)
 
 
-def test_search_is_scoped_to_the_setup(
+def test_each_run_keeps_and_searches_its_own_vectors(
     store: ProvenanceStore, index: QdrantIndex
 ) -> None:
-    first, second = new_setup(), new_setup()
-    ingest(store, index, first)
-    ingest(store, index, second)  # same documents, same collection
+    setup = new_setup()
+    first = ingest(store, index, setup)
+    second = ingest(store, index, setup)  # same setup and documents
+    chunk_ids = {c.chunk_id for d in DOCUMENTS for c in chunk_document(d, setup)}
 
-    result = search_setup("alpha1", first, EMBEDDER, index, store, top_k=50)
-
-    chunk_ids = {c.chunk_id for d in DOCUMENTS for c in chunk_document(d, first)}
-    assert {p.chunk_id for p in result.passages} == chunk_ids
+    assert first.collection != second.collection
+    for run in (first, second):
+        result = search_run("alpha1", run, EMBEDDER, index, store, top_k=50)
+        assert result.run_id == run.run_id
+        assert {p.chunk_id for p in result.passages} == chunk_ids
 
 
 def test_only_complete_runs_are_searched(
@@ -93,9 +109,9 @@ def test_only_complete_runs_are_searched(
     failed = store.start_run(setup.id, "test", unique_id("corpus"))
     store.finish_run(failed, "failed")
 
-    result = search_setup("alpha1", setup, EMBEDDER, index, store)
+    result = search_setup("alpha1", setup, index, store)
 
-    assert result.run_id == complete
+    assert result.run_id == complete.run_id
 
 
 def test_setup_without_a_complete_run_is_rejected(
@@ -105,4 +121,4 @@ def test_setup_without_a_complete_run_is_rejected(
     store.register_setup(setup)
 
     with pytest.raises(ValueError, match="no complete run"):
-        search_setup("q", setup, EMBEDDER, index, store)
+        search_setup("q", setup, index, store)

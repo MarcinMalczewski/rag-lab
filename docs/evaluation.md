@@ -12,7 +12,8 @@ itself is described in [CLI](cli.md#evaluation).
   `data/sample/questions.jsonl`; `questions.md` next to it explains each
   question. A question with no spans has no answer in the corpus.
 - **Relevance:** a retrieved chunk is relevant if it overlaps an answer span.
-- **Search:** every question is searched against the setup's latest complete run,
+- **Search:** every question is searched against one complete run (see
+  [CLI](cli.md#evaluation)),
   exactly like `raglab query`, and the top k chunks are scored.
 - **Checks:** before scoring, the labels are checked against the indexed corpus
   (document exists, span text matches), so labels cannot silently drift.

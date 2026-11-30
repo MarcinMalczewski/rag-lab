@@ -20,7 +20,7 @@ def test_index_chunks_writes_validated_points(qdrant_url: str) -> None:
 
     result = index_chunks(chunks, SETUP, run_id, "corpus", FakeEmbedder(768), index)
 
-    assert result.collection == "nomic-embed-text-768"
+    assert result.collection == f"run-{run_id}"
     assert result.point_ids == [c.chunk_id for c in chunks]
     assert index.count(result.collection, run_id=run_id) == len(chunks) == 3
     assert index.count(result.collection, document_id="doc", run_id=run_id) == 3
@@ -30,7 +30,9 @@ def test_payload_contains_chunk_text_and_source_reference(qdrant_url: str) -> No
     index = QdrantIndex(qdrant_url)
     chunk = chunk_document(DOCUMENT, SETUP)[1]
 
-    result = index_chunks([chunk], SETUP, "run", "corpus", FakeEmbedder(768), index)
+    result = index_chunks(
+        [chunk], SETUP, unique_id("run"), "corpus", FakeEmbedder(768), index
+    )
     payload = index.payload(result.collection, chunk.chunk_id)
 
     assert payload["text"] == chunk.text
@@ -38,16 +40,17 @@ def test_payload_contains_chunk_text_and_source_reference(qdrant_url: str) -> No
     assert payload["document_id"] == "doc" and payload["corpus_version"] == "corpus"
 
 
-def test_reindexing_overwrites_points_with_the_new_run(qdrant_url: str) -> None:
+def test_reindexing_in_a_new_run_keeps_the_earlier_points(qdrant_url: str) -> None:
     index = QdrantIndex(qdrant_url)
     chunks = chunk_document(DOCUMENT, SETUP)
     first, second = unique_id("run"), unique_id("run")
 
-    index_chunks(chunks, SETUP, first, "corpus", FakeEmbedder(768), index)
-    result = index_chunks(chunks, SETUP, second, "corpus", FakeEmbedder(768), index)
+    one = index_chunks(chunks, SETUP, first, "corpus", FakeEmbedder(768), index)
+    two = index_chunks(chunks, SETUP, second, "corpus", FakeEmbedder(768), index)
 
-    assert index.count(result.collection, run_id=first) == 0
-    assert index.count(result.collection, run_id=second) == len(chunks)
+    assert one.collection != two.collection
+    assert index.count(one.collection, run_id=first) == len(chunks)
+    assert index.count(two.collection, run_id=second) == len(chunks)
 
 
 def test_dimension_mismatch_with_profile_is_rejected(qdrant_url: str) -> None:

@@ -8,10 +8,11 @@ from conftest import FakeEmbedder, unique_id
 from rag_lab.chunker import chunk_document
 from rag_lab.documents import Document
 from rag_lab.evaluation import (
+    EvaluationReport,
     Question,
     Span,
     evaluate_question,
-    evaluate_setup,
+    evaluate_run,
     load_questions,
     overlaps,
     result_details,
@@ -20,6 +21,7 @@ from rag_lab.evaluation import (
 from rag_lab.indexing import index_chunks
 from rag_lab.provenance import ProvenanceStore
 from rag_lab.retrieval import Passage
+from rag_lab.runs import searchable_run
 from rag_lab.settings import get_settings
 from rag_lab.setups import Setup, get_setup
 from rag_lab.vector_store import QdrantIndex
@@ -186,6 +188,17 @@ def indexed(
     return setup, index, store, run_id
 
 
+def evaluate(
+    questions: list[Question],
+    setup: Setup,
+    index: QdrantIndex,
+    store: ProvenanceStore,
+    top_k: int = 5,
+) -> EvaluationReport:
+    run = searchable_run(store, setup_id=setup.id)
+    return evaluate_run(questions, run, setup, EMBEDDER, index, store, top_k)
+
+
 def test_evaluate_setup_finds_the_labelled_chunk(
     indexed: tuple[Setup, QdrantIndex, ProvenanceStore, str],
 ) -> None:
@@ -197,7 +210,7 @@ def test_evaluate_setup_finds_the_labelled_chunk(
         Question("none", "G", "unrelated", ()),
     ]
 
-    report = evaluate_setup(questions, setup, EMBEDDER, index, store, top_k=3)
+    report = evaluate(questions, setup, index, store, top_k=3)
 
     hit, none = report.results
     assert report.run_id == run_id
@@ -216,9 +229,9 @@ def test_labels_that_do_not_match_the_corpus_are_rejected(
     wrong_doc = Question("q", "A", "t", (Span("missing", 0, 5),))
 
     with pytest.raises(ValueError, match="span text does not match"):
-        evaluate_setup([wrong_text], setup, EMBEDDER, index, store)
+        evaluate([wrong_text], setup, index, store)
     with pytest.raises(ValueError, match="'missing' is not in the indexed corpus"):
-        evaluate_setup([wrong_doc], setup, EMBEDDER, index, store)
+        evaluate([wrong_doc], setup, index, store)
 
 
 def test_setup_without_complete_run_is_rejected(
@@ -228,17 +241,16 @@ def test_setup_without_complete_run_is_rejected(
     store.register_setup(setup)
 
     with pytest.raises(ValueError, match="no complete run"):
-        evaluate_setup([question()], setup, EMBEDDER, QdrantIndex(qdrant_url), store)
+        evaluate([question()], setup, QdrantIndex(qdrant_url), store)
 
 
 def test_evaluation_is_saved_with_the_run(
     indexed: tuple[Setup, QdrantIndex, ProvenanceStore, str],
 ) -> None:
     setup, index, store, run_id = indexed
-    report = evaluate_setup(
+    report = evaluate(
         [Question("q", "A", "alpha1", (Span("a", 0, 5),))],
         setup,
-        EMBEDDER,
         index,
         store,
     )

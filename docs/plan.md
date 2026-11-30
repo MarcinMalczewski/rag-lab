@@ -30,11 +30,11 @@
       installed and a complete ingest).
 9. Make runs the context for search and evaluation
    ([runs design](runs-design.md)):
-   1. [ ] Optional unique run name (`ingest --run-name`) and ingest source;
+   1. [x] Optional unique run name (`ingest --run-name`) and ingest source;
       `raglab runs`; database migration.
-   2. [ ] One Qdrant collection per run.
-   3. [ ] `--run-id` and `--run-name` for `query` and `evaluate`.
-   4. [ ] `raglab reset` for one run.
+   2. [x] One Qdrant collection per run.
+   3. [x] `--run-id` and `--run-name` for `query` and `evaluate`.
+   4. [x] `raglab reset` for one run.
 10. Compare chunking profiles and record experiment results.
 11. Add hybrid retrieval, reranking, and late chunking as separate experiments.
 

@@ -34,7 +34,8 @@ QUESTIONS = str(Path(__file__).parents[1] / "data" / "sample" / "questions.jsonl
         ("query", ["What is RAG?", "--setup", "nomic-naive-100-0"]),
         ("evaluate", ["--setup", "nomic-naive-100-0", "--questions", "q.jsonl"]),
         ("status", []),
-        ("reset", ["--setup", "nomic-naive-100-0", "--yes"]),
+        ("reset", ["--run-id", "x"]),
+        ("runs", []),
     ],
 )
 def test_allowed_commands_are_accepted(command: str, arguments: list[str]) -> None:
@@ -110,14 +111,14 @@ def test_ingest_parquet_url_uses_cache(
     settings = get_settings()
     with ProvenanceStore(settings.postgres_dsn, settings.provenance_schema) as store:
         documents = store.load_documents(source_checksum(path))
-        refs = store.vector_refs("nomic-naive-100-0")
     assert [(document.document_id, document.title) for document in documents] == [
         ("doc-1", "Alpha")
     ]
-    index = QdrantIndex(qdrant_url)
-    assert index.count("nomic-embed-text-768", setup_id="nomic-naive-100-0") == len(
-        refs
-    )
+    with ProvenanceStore(settings.postgres_dsn, settings.provenance_schema) as store:
+        run = store.latest_complete_run("nomic-naive-100-0")
+    assert run is not None and run.source == url
+    assert run.collection == f"run-{run.run_id}"
+    assert QdrantIndex(qdrant_url).count(run.collection) == run.points == 1
 
 
 def test_ingest_stores_chunks_and_indexes_vectors(
@@ -140,13 +141,17 @@ def test_ingest_stores_chunks_and_indexes_vectors(
     settings = get_settings()
     with ProvenanceStore(settings.postgres_dsn, settings.provenance_schema) as store:
         documents = store.load_documents(source_checksum(Path(SAMPLE)))
-        refs = store.vector_refs("nomic-naive-100-0")
+        runs = [
+            store.latest_complete_run(setup)
+            for setup in ("nomic-naive-100-0", "nomic-naive-500-100")
+        ]
     assert len(documents) == 10
     index = QdrantIndex(qdrant_url)
-    assert index.count("nomic-embed-text-768", setup_id="nomic-naive-100-0") == len(
-        refs
-    )
-    assert index.count("nomic-embed-text-768", setup_id="nomic-naive-500-100") == 10
+    first, second = runs
+    assert first is not None and second is not None
+    assert first.collection is not None and second.collection is not None
+    assert index.count(first.collection) == first.points > 10
+    assert index.count(second.collection) == second.points == 10
 
 
 def test_ingest_reports_embedding_failure(
@@ -257,7 +262,7 @@ def test_evaluate_runs_and_saves_results(
     with ProvenanceStore(settings.postgres_dsn, settings.provenance_schema) as store:
         run = store.latest_complete_run("nomic-naive-100-0")
         assert run is not None
-        (saved, *_) = store.load_evaluations(run[0])
+        (saved, *_) = store.load_evaluations(run.run_id)
     assert len(saved["details"]) == 25
 
 

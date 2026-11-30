@@ -1,6 +1,5 @@
-"""Qdrant access: collections per embedding space, points per chunk."""
+"""Qdrant access: one collection per run, one point per chunk."""
 
-import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -22,10 +21,18 @@ PAYLOAD_INDEXES = ("setup_id", "run_id", "document_id")
 UPSERT_BATCH_SIZE = 128
 
 
-def collection_name(model: str, dimensions: int) -> str:
-    """Name of the collection for one embedding space (model and dimensions)."""
-    slug = re.sub(r"[^a-z0-9]+", "-", model.lower()).strip("-")
-    return f"{slug}-{dimensions}"
+def run_collection(run_id: str) -> str:
+    """Name of the collection that belongs to one run."""
+    return f"run-{run_id}"
+
+
+def _matching(payload_equals: dict[str, str]) -> models.Filter:
+    return models.Filter(
+        must=[
+            models.FieldCondition(key=key, match=models.MatchValue(value=value))
+            for key, value in payload_equals.items()
+        ]
+    )
 
 
 class QdrantIndex:
@@ -101,12 +108,7 @@ class QdrantIndex:
         response = self._client.query_points(
             name,
             query=list(vector),
-            query_filter=models.Filter(
-                must=[
-                    models.FieldCondition(key=k, match=models.MatchValue(value=v))
-                    for k, v in payload_equals.items()
-                ]
-            ),
+            query_filter=_matching(payload_equals),
             limit=top_k,
             with_payload=True,
         )
@@ -117,10 +119,25 @@ class QdrantIndex:
 
     def count(self, name: str, **payload_equals: str) -> int:
         """Exact number of points whose payload fields equal the given values."""
-        condition = models.Filter(
-            must=[
-                models.FieldCondition(key=key, match=models.MatchValue(value=value))
-                for key, value in payload_equals.items()
-            ]
-        )
-        return self._client.count(name, count_filter=condition, exact=True).count
+        return self._client.count(
+            name, count_filter=_matching(payload_equals), exact=True
+        ).count
+
+    def delete_points(self, name: str, **payload_equals: str) -> None:
+        """Delete the points whose payload fields equal the given values."""
+        if not payload_equals:
+            raise ValueError("Refusing to delete points without a filter.")
+        if self._client.collection_exists(name):
+            self._client.delete(
+                name,
+                points_selector=models.FilterSelector(filter=_matching(payload_equals)),
+                wait=True,
+            )
+
+    def delete_collection(self, name: str) -> None:
+        """Drop a collection if it exists."""
+        if self._client.collection_exists(name):
+            self._client.delete_collection(name)
+
+    def exists(self, name: str) -> bool:
+        return self._client.collection_exists(name)

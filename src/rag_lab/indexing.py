@@ -7,7 +7,7 @@ from typing import Any
 from rag_lab.chunks import Chunk
 from rag_lab.embeddings import Embedder
 from rag_lab.setups import Setup
-from rag_lab.vector_store import QdrantIndex, collection_name
+from rag_lab.vector_store import QdrantIndex, run_collection
 
 
 @dataclass(frozen=True)
@@ -66,7 +66,7 @@ def index_chunks(
             f"Model '{setup.embedding.model}' returned {dimensions} dimensions, "
             f"expected {expected} (embedding profile '{setup.embedding.id}')."
         )
-    name = collection_name(setup.embedding.model, dimensions)
+    name = run_collection(run_id)
     created = index.ensure_collection(name, dimensions)
     ids = [chunk.chunk_id for chunk in chunks]
     index.upsert(
@@ -75,7 +75,7 @@ def index_chunks(
         vectors,
         [chunk_payload(setup, run_id, corpus_version, chunk) for chunk in chunks],
     )
-    stored = index.count(name, setup_id=setup.id, run_id=run_id)
+    stored = index.count(name, run_id=run_id)
     if stored != len(ids):
         raise ValueError(
             f"Validation failed: {stored} points stored for run, expected {len(ids)}."
