@@ -7,7 +7,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
-from rag_lab.chunker import chunk_document
+from rag_lab.chunker import chunk_document, token_spans
 from rag_lab.embeddings import Embedder
 from rag_lab.provenance import ProvenanceStore, Run
 from rag_lab.retrieval import Passage, search_run
@@ -48,6 +48,7 @@ class QuestionResult:
     top_score: float | None
     retrieved: list[dict[str, Any]]
     ndcg: float | None = None
+    retrieved_tokens: int = 0
 
 
 @dataclass(frozen=True)
@@ -159,9 +160,19 @@ def evaluate_question(
         for p, flag in zip(passages, flags, strict=True)
     ]
     top_score = passages[0].score if passages else None
+    # The cost of the result: text repeated by overlapping chunks counts each time.
+    tokens = sum(len(token_spans(p.text)) for p in passages)
     if not question.relevant:
         return QuestionResult(
-            question.id, question.group, False, None, None, None, top_score, retrieved
+            question.id,
+            question.group,
+            False,
+            None,
+            None,
+            None,
+            top_score,
+            retrieved,
+            retrieved_tokens=tokens,
         )
     covered = sum(any(overlaps(p, s) for p in passages) for s in question.relevant)
     ideal = _dcg([True] * min(len(passages), relevant_chunks or len(question.relevant)))
@@ -178,6 +189,7 @@ def evaluate_question(
         top_score,
         retrieved,
         _dcg(flags) / ideal if ideal else 0.0,
+        tokens,
     )
 
 
@@ -191,6 +203,7 @@ def _metrics(results: list[QuestionResult]) -> dict[str, float | int]:
         "mrr": sum(1 / r.first_relevant_rank for r in results if r.first_relevant_rank)
         / count,
         "ndcg": sum(r.ndcg or 0.0 for r in results) / count,
+        "retrieved_tokens": sum(r.retrieved_tokens for r in results) / count,
     }
 
 

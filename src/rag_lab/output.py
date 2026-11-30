@@ -2,6 +2,7 @@
 
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
+from pathlib import Path
 from typing import Any
 
 from rich import box
@@ -20,7 +21,7 @@ from rich.text import Text
 from rag_lab.chunks import Chunk
 from rag_lab.documents import Document
 from rag_lab.evaluation import EvaluationReport, QuestionResult
-from rag_lab.provenance import Run
+from rag_lab.provenance import Evaluation, Run
 from rag_lab.retrieval import Passage
 from rag_lab.setups import Setup
 from rag_lab.templates import IngestionTemplate
@@ -264,6 +265,7 @@ def _question_row(result: QuestionResult) -> list[Text]:
             Text(""),
             Text(""),
             Text(f"top {top}", style=muted_style),
+            Text(str(result.retrieved_tokens)),
         ]
     rank = result.first_relevant_rank
     return [
@@ -272,34 +274,118 @@ def _question_row(result: QuestionResult) -> list[Text]:
         _score("precision", result.precision),
         Text(str(rank)) if rank else Text("-", style=STYLES["error"]),
         _score("ndcg", result.ndcg),
+        Text(str(result.retrieved_tokens)),
     ]
+
+
+def _metrics_table(title: str, *leading: str) -> Table:
+    """A table of aggregated scores; add rows with `_metric_cells`."""
+    table = _table(title)
+    for heading in leading:
+        table.add_column(heading, no_wrap=True)
+    table.add_column("n", justify="right")
+    for heading, _ in _GROUP_COLUMNS:
+        table.add_column(heading, justify="right")
+    table.add_column("Tokens", justify="right")
+    return table
+
+
+def _metric_cells(metrics: dict[str, Any] | None) -> list[str | Text]:
+    # Evaluations saved by earlier versions lack some metrics: shown as "-".
+    values = metrics or {}
+    tokens = values.get("retrieved_tokens")
+    return [
+        str(values.get("questions", "-")),
+        *(_score(key, values.get(key)) for _, key in _GROUP_COLUMNS),
+        "-" if tokens is None else f"{tokens:.0f}",
+    ]
+
+
+def evaluations_list(evaluations: Sequence[Evaluation]) -> None:
+    """One two-line row per evaluation: what it is and all its overall scores."""
+    table = _numbered_table("Evaluations")
+    # The box already separates columns; no padding keeps the row narrow.
+    table.padding = (0, 0)
+    table.add_column("Evaluation ID\nRun ID", no_wrap=True)
+    table.add_column("Run name\nSetup", overflow="fold")
+    table.add_column("Questions\nDate", overflow="fold")
+    table.add_column("k", justify="right")
+    table.add_column("n", justify="right")
+    for heading, _ in _GROUP_COLUMNS:
+        table.add_column(heading, justify="right")
+    table.add_column("Tokens", justify="right")
+    for evaluation in evaluations:
+        _add_row(
+            table,
+            f"{evaluation.evaluation_id}\n{evaluation.run_id}",
+            Text(f"{evaluation.run_name or '-'}\n{evaluation.setup_id}"),
+            Text(
+                f"{Path(evaluation.questions_file).name}\n"
+                f"{evaluation.created_at:%Y-%m-%d %H:%M}"
+            ),
+            str(evaluation.top_k),
+            *_metric_cells(evaluation.summary.get("overall")),
+        )
+        table.add_section()
+    _console().print(table)
+
+
+def evaluations_table(evaluations: Sequence[Evaluation]) -> None:
+    """What each evaluation is, one numbered row per evaluation."""
+    table = _numbered_table("Evaluations")
+    table.add_column("Evaluation ID", no_wrap=True)
+    table.add_column("Run name / ID / setup")
+    table.add_column("Questions / top k / date")
+    for evaluation in evaluations:
+        _add_row(
+            table,
+            evaluation.evaluation_id,
+            Text(
+                f"{evaluation.run_name or '-'}\n{evaluation.run_id}\n"
+                f"{evaluation.setup_id}"
+            ),
+            Text(
+                f"{Path(evaluation.questions_file).name}\n"
+                f"top {evaluation.top_k}\n"
+                f"{evaluation.created_at:%Y-%m-%d %H:%M}"
+            ),
+        )
+    _console().print(table)
+
+
+def comparison_table(evaluations: Sequence[Evaluation]) -> None:
+    """Scores side by side: for every group, then overall, one row per evaluation."""
+    table = _metrics_table("Comparison", "Group", "#")
+    names = sorted({g for e in evaluations for g in e.summary.get("groups", {})})
+    for name in [*names, None]:
+        for number, evaluation in enumerate(evaluations, start=1):
+            metrics = (
+                evaluation.summary.get("overall")
+                if name is None
+                else evaluation.summary.get("groups", {}).get(name)
+            )
+            label = ("all" if name is None else name) if number == 1 else ""
+            table.add_row(Text(label), str(number), *_metric_cells(metrics))
+        table.add_section()
+    _console().print(table)
 
 
 def evaluation_report(report: EvaluationReport) -> None:
     """Print per-question scores, group and overall scores, and top scores."""
     questions = _numbered_table("Per question")
     questions.add_column("Question", no_wrap=True)
-    for heading in ("Recall", "Precision", "1st rank", "nDCG"):
+    for heading in ("Recall", "Precision", "1st rank", "nDCG", "Tokens"):
         questions.add_column(heading, justify="right")
     for result in report.results:
         _add_row(questions, *_question_row(result))
 
-    groups = _table("By group")
-    groups.add_column("Group", no_wrap=True)
-    groups.add_column("n", justify="right")
-    for heading, _ in _GROUP_COLUMNS:
-        groups.add_column(heading, justify="right")
-
-    def add(name: str, metrics: dict[str, Any]) -> None:
-        scores = [_score(key, metrics[key]) for _, key in _GROUP_COLUMNS]
-        groups.add_row(Text(name), str(metrics["questions"]), *scores)
-
+    groups = _metrics_table("By group", "Group")
     summary = report.summary
     for name, metrics in summary["groups"].items():
-        add(name, metrics)
+        groups.add_row(Text(name), *_metric_cells(metrics))
     if summary["overall"]:
         groups.add_section()
-        add("all", summary["overall"])
+        groups.add_row("all", *_metric_cells(summary["overall"]))
 
     console = _console()
     console.print(questions)

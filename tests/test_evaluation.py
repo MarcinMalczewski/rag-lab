@@ -5,11 +5,12 @@ from pathlib import Path
 import pytest
 
 from conftest import FakeEmbedder, unique_id
-from rag_lab.chunker import chunk_document
+from rag_lab.chunker import chunk_document, token_spans
 from rag_lab.documents import Document
 from rag_lab.evaluation import (
     EvaluationReport,
     Question,
+    QuestionResult,
     Span,
     evaluate_question,
     evaluate_run,
@@ -82,6 +83,36 @@ def test_one_relevant_chunk_found_first_gives_ndcg_one_despite_k() -> None:
     )
 
     assert result.precision == 0.2 and result.ndcg == pytest.approx(1.0)
+
+
+def test_retrieved_tokens_count_every_passage_including_repeats() -> None:
+    texts = ["one two three", "two three, four", ""]
+    passages = [
+        dataclasses.replace(passage(rank, "d", 0, 5), text=text)
+        for rank, text in enumerate(texts, 1)
+    ]
+
+    answered = evaluate_question(question(Span("d", 0, 5)), passages)
+    unanswered = evaluate_question(question(), passages)
+
+    assert answered.retrieved_tokens == unanswered.retrieved_tokens == 3 + 4
+
+
+def test_summary_averages_retrieved_tokens_over_answerable_questions() -> None:
+    def result(text: str, *spans: Span) -> QuestionResult:
+        found = dataclasses.replace(passage(1, "d", 0, 5), text=text)
+        return evaluate_question(question(*spans), [found])
+
+    summary = summarize(
+        [
+            result("a b", Span("d", 0, 5)),
+            result("a b c d", Span("d", 0, 5)),
+            result("not counted because there is no answer"),
+        ]
+    )
+
+    assert summary["overall"]["retrieved_tokens"] == 3
+    assert summary["groups"]["A"]["retrieved_tokens"] == 3
 
 
 def test_nothing_relevant_retrieved() -> None:
@@ -217,6 +248,9 @@ def test_evaluate_setup_finds_the_labelled_chunk(
     assert (hit.recall, hit.first_relevant_rank) == (1.0, 1)
     assert hit.ndcg == pytest.approx(1.0)
     assert none.answerable is False and none.top_score is not None
+    assert hit.retrieved_tokens == sum(
+        len(token_spans(c.text)) for c in chunk_document(DOCUMENT, setup)
+    )
     assert report.summary["overall"]["hit_rate"] == 1.0
     assert len(result_details(report)) == 2
 
@@ -259,7 +293,7 @@ def test_evaluation_is_saved_with_the_run(
         run_id, "q.jsonl", "sum", 5, report.summary, result_details(report)
     )
 
-    (saved,) = store.load_evaluations(run_id)
-    assert saved["evaluation_id"] == evaluation_id
-    assert saved["summary"]["overall"]["questions"] == 1
-    assert saved["details"][0]["question_id"] == "q"
+    (saved,) = store.list_evaluations(run_id)
+    assert saved.evaluation_id == evaluation_id
+    assert saved.summary["overall"]["questions"] == 1
+    assert saved.details[0]["question_id"] == "q"

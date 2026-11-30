@@ -18,7 +18,8 @@ itself is described in [CLI](cli.md#evaluation).
 - **Checks:** before scoring, the labels are checked against the indexed corpus
   (document exists, span text matches), so labels cannot silently drift.
 - **Results:** printed per question, per group and overall, and stored in
-  PostgreSQL with the run (`rag.evaluations`).
+  PostgreSQL with the run (`rag.evaluations`). List and compare them with
+  [`raglab evaluations` and `raglab compare`](cli.md#comparing-evaluations).
 - **No-answer questions:** excluded from the scores. Only their top score is
   reported, to help choose a no-answer threshold.
 
@@ -35,6 +36,7 @@ values are averages over the answerable questions.
 | [hit](https://en.wikipedia.org/wiki/Evaluation_measures_(information_retrieval)) | 0–1 | Share of questions with at least one relevant chunk in the top k. Ignores position. |
 | [mrr](https://en.wikipedia.org/wiki/Mean_reciprocal_rank) | 0–1 | Mean of 1 / (rank of the first relevant chunk), 0 when none was found. Rank 1 gives 1.0, rank 2 gives 0.5, rank 3 gives 0.33. Rewards ranking the first right chunk high. |
 | [ndcg](https://en.wikipedia.org/wiki/Discounted_cumulative_gain) | 0–1 | Ranking quality against the ideal ranking (all relevant chunks first, discounted by position). 1.0 means the best possible ranking for that question, even when precision cannot reach 1.0. |
+| tokens | 0 or more | Size of the result: tokens in the retrieved chunks, averaged over the questions. A cost: at equal recall, lower is better. Tokens are approximated by words and punctuation, and text repeated by overlapping chunks counts each time. |
 
 Example for a group of 4 questions whose first relevant chunk was found at ranks
 1 and 3, not found, and 2: hit = 3/4 = 0.75 and mrr = (1 + 0.33 + 0 + 0.5) / 4 =
@@ -60,6 +62,8 @@ How to use them:
   single number on its own.
 - Use recall and hit to see whether answers are found at all, mrr and ndcg to see
   how high they rank, and precision mainly to compare setups with the same k.
+- To compare chunk sizes, look at recall next to tokens, and adjust `--top-k`
+  until the sizes are similar.
 - Chunk size shifts the scores: large chunks overlap spans easily (high recall
   and hit) but fill the top k with long, diluted passages.
 - The sample has 25 questions (a few per group), so small differences are noise.

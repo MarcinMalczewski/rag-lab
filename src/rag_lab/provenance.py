@@ -1,5 +1,6 @@
 """Minimal PostgreSQL provenance store for setups, runs, and vector references."""
 
+import re
 import uuid
 from dataclasses import asdict, dataclass
 from datetime import datetime
@@ -101,6 +102,34 @@ class Run:
     status: str
     started_at: datetime
     points: int
+
+
+# At least four characters of a UUID; excludes LIKE wildcards.
+_ID_PREFIX = re.compile(r"[0-9a-fA-F-]{4,36}")
+
+_SELECT_EVALUATIONS = (
+    "SELECT e.evaluation_id, e.run_id, r.name, r.setup_id, r.corpus_version, "
+    "e.questions_file, e.questions_checksum, e.top_k, e.summary, e.details, "
+    "e.created_at "
+    "FROM {schema}.evaluations e JOIN {schema}.runs r ON r.run_id = e.run_id "
+)
+
+
+@dataclass(frozen=True)
+class Evaluation:
+    """A saved evaluation together with what identifies its run."""
+
+    evaluation_id: str
+    run_id: str
+    run_name: str | None
+    setup_id: str
+    corpus_version: str | None
+    questions_file: str
+    questions_checksum: str
+    top_k: int
+    summary: dict[str, Any]
+    details: list[dict[str, Any]]
+    created_at: datetime
 
 
 class ProvenanceStore:
@@ -428,25 +457,28 @@ class ProvenanceStore:
         assert row is not None
         return str(row[0])
 
-    def load_evaluations(self, run_id: str) -> list[dict[str, Any]]:
-        """Return the evaluations of a run, oldest first."""
+    def _evaluations(
+        self, clause: str, parameters: tuple[str, ...] = ()
+    ) -> list[Evaluation]:
         rows = self._conn.execute(
-            self._q(
-                "SELECT evaluation_id, questions_file, top_k, summary, details "
-                "FROM {schema}.evaluations WHERE run_id = %s ORDER BY created_at"
-            ),
-            (run_id,),
+            self._q(_SELECT_EVALUATIONS + clause), parameters
         ).fetchall()
-        return [
-            {
-                "evaluation_id": str(i),
-                "questions_file": f,
-                "top_k": k,
-                "summary": summary,
-                "details": details,
-            }
-            for i, f, k, summary, details in rows
-        ]
+        return [Evaluation(str(row[0]), str(row[1]), *row[2:]) for row in rows]
+
+    def list_evaluations(self, run_id: str | None = None) -> list[Evaluation]:
+        """Return all evaluations, or those of one run, oldest first."""
+        if run_id is None:
+            return self._evaluations("ORDER BY e.created_at")
+        return self._evaluations("WHERE e.run_id = %s ORDER BY e.created_at", (run_id,))
+
+    def find_evaluations(self, id_prefix: str) -> list[Evaluation]:
+        """Return the evaluations whose ID starts with the given text."""
+        if not _ID_PREFIX.fullmatch(id_prefix):
+            return []
+        return self._evaluations(
+            "WHERE e.evaluation_id::text LIKE %s ORDER BY e.created_at",
+            (f"{id_prefix.lower()}%",),
+        )
 
     def run_status(self, run_id: str) -> str:
         row = self._conn.execute(

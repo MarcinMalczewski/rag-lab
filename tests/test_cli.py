@@ -39,6 +39,8 @@ QUESTIONS = str(Path(__file__).parents[1] / "data" / "sample" / "questions.jsonl
         ("runs", []),
         ("ingest-questions", ["q.jsonl", "--template", "jsonl-questions"]),
         ("delete-question-set", ["a" * 12]),
+        ("evaluations", []),
+        ("compare", ["--eval-ids", "a", "b"]),
     ],
 )
 def test_allowed_commands_are_accepted(command: str, arguments: list[str]) -> None:
@@ -265,8 +267,8 @@ def test_evaluate_runs_and_saves_results(
     with ProvenanceStore(settings.postgres_dsn, settings.provenance_schema) as store:
         run = store.latest_complete_run("nomic-naive-100-0")
         assert run is not None
-        (saved, *_) = store.load_evaluations(run.run_id)
-    assert len(saved["details"]) == 25
+        (saved, *_) = store.list_evaluations(run.run_id)
+    assert len(saved.details) == 25
 
 
 def test_evaluate_reports_setup_without_complete_run(

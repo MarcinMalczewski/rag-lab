@@ -9,6 +9,7 @@ import psycopg
 from rag_lab import output
 from rag_lab.chunker import chunk_document
 from rag_lab.chunks import Chunk
+from rag_lab.comparison import comparison_warnings, select_evaluations
 from rag_lab.documents import Document
 from rag_lab.embeddings import EmbeddingError, get_embedder
 from rag_lab.evaluation import evaluate_run, load_questions, result_details
@@ -353,6 +354,49 @@ def _evaluate(args: argparse.Namespace) -> int:
     return 0
 
 
+def _evaluations(args: argparse.Namespace) -> int:
+    settings = get_settings()
+    try:
+        with ProvenanceStore(
+            settings.postgres_dsn, settings.provenance_schema
+        ) as store:
+            run_id = None
+            if args.run_id is not None or args.run_name is not None:
+                run_id = find_run(store, args.run_id, args.run_name).run_id
+            found = store.list_evaluations(run_id)
+    except psycopg.OperationalError as error:
+        output.error(f"Cannot reach PostgreSQL (is ./start.sh running?): {error}")
+        return 1
+    except ValueError as error:
+        output.error(str(error))
+        return 1
+    if not found:
+        output.warning("No evaluations yet; use `raglab evaluate`.")
+        return 0
+    output.evaluations_list(found)
+    return 0
+
+
+def _compare(args: argparse.Namespace) -> int:
+    settings = get_settings()
+    try:
+        with ProvenanceStore(
+            settings.postgres_dsn, settings.provenance_schema
+        ) as store:
+            selected = select_evaluations(store, args.eval_ids)
+    except psycopg.OperationalError as error:
+        output.error(f"Cannot reach PostgreSQL (is ./start.sh running?): {error}")
+        return 1
+    except ValueError as error:
+        output.error(f"Comparison failed: {error}")
+        return 1
+    output.evaluations_table(selected)
+    output.comparison_table(selected)
+    for message in comparison_warnings(selected):
+        output.warning(message)
+    return 0
+
+
 def _runs(_: argparse.Namespace) -> int:
     settings = get_settings()
     try:
@@ -515,6 +559,29 @@ def build_parser() -> argparse.ArgumentParser:
     evaluate_parser.add_argument("--questions", required=True)
     evaluate_parser.add_argument("--top-k", type=int, default=5)
     evaluate_parser.set_defaults(handler=_evaluate)
+
+    evaluations_parser = commands.add_parser(
+        "evaluations", help="List saved evaluations."
+    )
+    run_filter = evaluations_parser.add_mutually_exclusive_group()
+    run_filter.add_argument("--run-id", help="Only this run's evaluations.")
+    run_filter.add_argument("--run-name", help="Only this run's evaluations.")
+    evaluations_parser.set_defaults(handler=_evaluations)
+
+    compare_parser = commands.add_parser(
+        "compare",
+        help="Compare saved evaluations side by side.",
+        # Otherwise "--eval-id" would pass as "--eval-ids" and keep one value.
+        allow_abbrev=False,
+    )
+    compare_parser.add_argument(
+        "--eval-ids",
+        nargs="+",
+        required=True,
+        metavar="ID",
+        help="Two or more evaluation IDs, full or their start.",
+    )
+    compare_parser.set_defaults(handler=_compare)
 
     runs_parser = commands.add_parser("runs", help="List ingest runs.")
     runs_parser.set_defaults(handler=_runs)

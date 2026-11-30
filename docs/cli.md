@@ -8,8 +8,8 @@ ingests one source and then queries that source.
 
 Sections: [Setup](#setup) · [Discovering setups and templates](#discovering-setups-and-templates) ·
 [Corpus examples](#corpus-examples) · [Ingestion](#ingestion) · [Question sets](#question-sets) ·
-[Querying](#querying) · [Evaluation](#evaluation) · [Runs](#runs) ·
-[Reset and status](#reset-and-status) · [Development](#development)
+[Querying](#querying) · [Evaluation](#evaluation) · [Comparing evaluations](#comparing-evaluations) ·
+[Runs](#runs) · [Reset and status](#reset-and-status) · [Development](#development)
 
 Typical flow (copy and paste):
 
@@ -187,8 +187,29 @@ Takes `--run-id`, `--run-name` or `--setup`, like `query`.
 
 Runs every labelled question against the run and scores the retrieved chunks
 against the labelled answer spans (recall, precision, first relevant rank, hit
-rate, MRR, nDCG). Run it once per run you want to compare. How it works and how
+rate, MRR, nDCG) and reports the retrieved tokens. Run it once per run you want to compare. How it works and how
 to read the scores: [Evaluation](evaluation.md).
+
+## Comparing evaluations
+
+```bash
+uv run raglab evaluations
+uv run raglab evaluations --run-name sample
+uv run raglab compare --eval-ids <id> <id>
+```
+
+`evaluations` lists saved evaluations (oldest first), one two-line row each:
+evaluation ID and run ID, run name and setup, questions file and date, then
+top-k, number of scored questions and all overall scores with retrieved tokens.
+The table is wide; in a narrow terminal names wrap. `--run-id` or `--run-name`
+limits the list to one run.
+
+`compare` takes two or more evaluation IDs after `--eval-ids`, either full or
+just the start (four characters or more). It lists the chosen evaluations with
+their run, setup, questions file and date, then shows all scores side by side,
+per question group and overall. It warns when question files, corpora or top-k
+differ. A `-` means an evaluation has no value, for example one saved before that
+score existed. Resetting a run deletes its evaluations.
 
 ## Runs
 
