@@ -31,6 +31,7 @@ PREVIEW_CHARS = 300
 
 # Column heading and metric key, in display order.
 _GROUP_COLUMNS = (
+    ("Coverage", "coverage"),
     ("Recall", "recall"),
     ("Precision", "precision"),
     ("Hit", "hit_rate"),
@@ -264,12 +265,14 @@ def _question_row(result: QuestionResult) -> list[Text]:
             Text("no answer", style=muted_style),
             Text(""),
             Text(""),
+            Text(""),
             Text(f"top {top}", style=muted_style),
             Text(str(result.retrieved_tokens)),
         ]
     rank = result.first_relevant_rank
     return [
         name,
+        _score("coverage", result.coverage),
         _score("recall", result.recall),
         _score("precision", result.precision),
         Text(str(rank)) if rank else Text("-", style=STYLES["error"]),
@@ -301,6 +304,15 @@ def _metric_cells(metrics: dict[str, Any] | None) -> list[str | Text]:
     ]
 
 
+def limit_label(top_k: int | None, token_budget: int | None) -> str:
+    """How the retrieved text was limited.
+
+    >>> limit_label(5, None), limit_label(None, 500)
+    ('top 5', '500 tok')
+    """
+    return f"top {top_k}" if token_budget is None else f"{token_budget} tok"
+
+
 def evaluations_list(evaluations: Sequence[Evaluation]) -> None:
     """One two-line row per evaluation: what it is and all its overall scores."""
     table = _numbered_table("Evaluations")
@@ -309,7 +321,7 @@ def evaluations_list(evaluations: Sequence[Evaluation]) -> None:
     table.add_column("Evaluation ID\nRun ID", no_wrap=True)
     table.add_column("Run name\nSetup", overflow="fold")
     table.add_column("Questions\nDate", overflow="fold")
-    table.add_column("k", justify="right")
+    table.add_column("Limit", justify="right")
     table.add_column("n", justify="right")
     for heading, _ in _GROUP_COLUMNS:
         table.add_column(heading, justify="right")
@@ -323,7 +335,7 @@ def evaluations_list(evaluations: Sequence[Evaluation]) -> None:
                 f"{Path(evaluation.questions_file).name}\n"
                 f"{evaluation.created_at:%Y-%m-%d %H:%M}"
             ),
-            str(evaluation.top_k),
+            limit_label(evaluation.top_k, evaluation.token_budget),
             *_metric_cells(evaluation.summary.get("overall")),
         )
         table.add_section()
@@ -335,7 +347,7 @@ def evaluations_table(evaluations: Sequence[Evaluation]) -> None:
     table = _numbered_table("Evaluations")
     table.add_column("Evaluation ID", no_wrap=True)
     table.add_column("Run name / ID / setup")
-    table.add_column("Questions / top k / date")
+    table.add_column("Questions / limit / date")
     for evaluation in evaluations:
         _add_row(
             table,
@@ -346,7 +358,7 @@ def evaluations_table(evaluations: Sequence[Evaluation]) -> None:
             ),
             Text(
                 f"{Path(evaluation.questions_file).name}\n"
-                f"top {evaluation.top_k}\n"
+                f"{limit_label(evaluation.top_k, evaluation.token_budget)}\n"
                 f"{evaluation.created_at:%Y-%m-%d %H:%M}"
             ),
         )
@@ -374,7 +386,7 @@ def evaluation_report(report: EvaluationReport) -> None:
     """Print per-question scores, group and overall scores, and top scores."""
     questions = _numbered_table("Per question")
     questions.add_column("Question", no_wrap=True)
-    for heading in ("Recall", "Precision", "1st rank", "nDCG", "Tokens"):
+    for heading in ("Coverage", "Recall", "Precision", "1st rank", "nDCG", "Tokens"):
         questions.add_column(heading, justify="right")
     for result in report.results:
         _add_row(questions, *_question_row(result))

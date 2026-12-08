@@ -14,6 +14,10 @@ may change as experiments produce evidence.
 - [CLI](cli.md) — commands for predefined RAG setups.
 - [Evaluation](evaluation.md) — how retrieval is scored and how to read the
   scores.
+- [Comparing evaluations](comparison.md) — context budget, coverage and the
+  `compare` command.
+- [End-to-end test](e2e-test.md) — manual test of the real app on the sample
+  data.
 - [Runs design](runs-design.md) — runs as the context for search and
   evaluation, one Qdrant collection per run.
 - [Implementation plan](plan.md) — short milestone sequence.

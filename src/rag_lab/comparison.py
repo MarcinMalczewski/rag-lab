@@ -33,9 +33,15 @@ def comparison_warnings(evaluations: Sequence[Evaluation]) -> list[str]:
         warnings.append("Different question files: scores are not directly comparable.")
     if len({e.corpus_version for e in evaluations}) > 1:
         warnings.append("Different corpora: scores are not directly comparable.")
-    if len({e.top_k for e in evaluations}) > 1:
-        warnings.append(
-            "Different top-k: precision, hit, MRR and nDCG are not directly "
-            "comparable; read recall next to tokens."
-        )
+    limits = {(e.top_k, e.token_budget) for e in evaluations}
+    if len(limits) > 1:
+        if all(budget is None for _, budget in limits):
+            warnings.append(
+                "Different top-k: precision, hit, MRR and nDCG are not directly "
+                "comparable; read coverage next to tokens."
+            )
+        else:
+            warnings.append(
+                "Different limits: compare evaluations made with the same token budget."
+            )
     return warnings

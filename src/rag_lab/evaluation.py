@@ -10,7 +10,7 @@ from typing import Any
 from rag_lab.chunker import chunk_document, token_spans
 from rag_lab.embeddings import Embedder
 from rag_lab.provenance import ProvenanceStore, Run
-from rag_lab.retrieval import Passage, search_run
+from rag_lab.retrieval import Passage, search_run, search_run_within
 from rag_lab.setups import Setup
 from rag_lab.vector_store import QdrantIndex
 
@@ -49,6 +49,7 @@ class QuestionResult:
     retrieved: list[dict[str, Any]]
     ndcg: float | None = None
     retrieved_tokens: int = 0
+    coverage: float | None = None
 
 
 @dataclass(frozen=True)
@@ -57,9 +58,10 @@ class EvaluationReport:
 
     run_id: str
     corpus_version: str
-    top_k: int
+    top_k: int | None
     results: list[QuestionResult]
     summary: dict[str, Any]
+    token_budget: int | None = None
 
 
 def load_questions(path: Path) -> list[Question]:
@@ -137,6 +139,27 @@ def _dcg(flags: list[bool]) -> float:
     return sum(1 / math.log2(rank + 1) for rank, flag in enumerate(flags, 1) if flag)
 
 
+def answer_coverage(spans: tuple[Span, ...], passages: list[Passage]) -> float:
+    """Share of the answer's characters that are inside the retrieved text.
+
+    A character counts once, however many passages repeat it.
+    """
+    answer = {
+        (span.document_id, position)
+        for span in spans
+        for position in range(span.start_char, span.end_char)
+    }
+    found = {
+        (document_id, position)
+        for document_id, position in answer
+        if any(
+            p.document_id == document_id and p.start_char <= position < p.end_char
+            for p in passages
+        )
+    }
+    return len(found) / len(answer)
+
+
 def evaluate_question(
     question: Question,
     passages: list[Passage],
@@ -190,6 +213,7 @@ def evaluate_question(
         retrieved,
         _dcg(flags) / ideal if ideal else 0.0,
         tokens,
+        answer_coverage(question.relevant, passages),
     )
 
 
@@ -197,6 +221,7 @@ def _metrics(results: list[QuestionResult]) -> dict[str, float | int]:
     count = len(results)
     return {
         "questions": count,
+        "coverage": sum(r.coverage or 0.0 for r in results) / count,
         "recall": sum(r.recall or 0.0 for r in results) / count,
         "precision": sum(r.precision or 0.0 for r in results) / count,
         "hit_rate": sum(r.first_relevant_rank is not None for r in results) / count,
@@ -234,8 +259,13 @@ def evaluate_run(
     index: QdrantIndex,
     store: ProvenanceStore,
     top_k: int = 5,
+    token_budget: int | None = None,
 ) -> EvaluationReport:
-    """Run every question against one complete run; `setup` is the run's setup."""
+    """Run every question against one complete run; `setup` is the run's setup.
+
+    With a `token_budget`, each result is as much ranked text as fits it and
+    `top_k` is not used.
+    """
     if run.corpus_version is None:
         raise ValueError(f"Run {run.run_id} has no corpus.")
     run_id, corpus_version = run.run_id, run.corpus_version
@@ -255,11 +285,22 @@ def evaluate_run(
             for document_id, document_chunks in chunks.items()
             for chunk in document_chunks
         )
-        passages = search_run(
-            question.text, run, embedder, index, store, top_k
-        ).passages
+        if token_budget is None:
+            found = search_run(question.text, run, embedder, index, store, top_k)
+        else:
+            found = search_run_within(
+                question.text, run, embedder, index, store, token_budget
+            )
+        passages = found.passages
         results.append(evaluate_question(question, passages, relevant_chunks))
-    return EvaluationReport(run_id, corpus_version, top_k, results, summarize(results))
+    return EvaluationReport(
+        run_id,
+        corpus_version,
+        top_k if token_budget is None else None,
+        results,
+        summarize(results),
+        token_budget,
+    )
 
 
 def result_details(report: EvaluationReport) -> list[dict[str, Any]]:

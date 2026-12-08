@@ -75,6 +75,9 @@ ALTER TABLE {schema}.runs
     ADD COLUMN IF NOT EXISTS collection TEXT;
 CREATE UNIQUE INDEX IF NOT EXISTS runs_active_name
     ON {schema}.runs (name) WHERE status <> 'failed';
+ALTER TABLE {schema}.evaluations
+    ADD COLUMN IF NOT EXISTS token_budget INTEGER,
+    ALTER COLUMN top_k DROP NOT NULL;
 UPDATE {schema}.runs AS r SET collection = v.collection
     FROM (SELECT DISTINCT run_id, collection FROM {schema}.vector_refs) AS v
     WHERE r.run_id = v.run_id AND r.collection IS NULL;
@@ -110,7 +113,7 @@ _ID_PREFIX = re.compile(r"[0-9a-fA-F-]{4,36}")
 _SELECT_EVALUATIONS = (
     "SELECT e.evaluation_id, e.run_id, r.name, r.setup_id, r.corpus_version, "
     "e.questions_file, e.questions_checksum, e.top_k, e.summary, e.details, "
-    "e.created_at "
+    "e.created_at, e.token_budget "
     "FROM {schema}.evaluations e JOIN {schema}.runs r ON r.run_id = e.run_id "
 )
 
@@ -126,10 +129,11 @@ class Evaluation:
     corpus_version: str | None
     questions_file: str
     questions_checksum: str
-    top_k: int
+    top_k: int | None
     summary: dict[str, Any]
     details: list[dict[str, Any]]
     created_at: datetime
+    token_budget: int | None = None
 
 
 class ProvenanceStore:
@@ -434,16 +438,17 @@ class ProvenanceStore:
         run_id: str,
         questions_file: str,
         questions_checksum: str,
-        top_k: int,
+        top_k: int | None,
         summary: dict[str, Any],
         details: list[dict[str, Any]],
+        token_budget: int | None = None,
     ) -> str:
         """Record an evaluation of a run and return its ID."""
         row = self._conn.execute(
             self._q(
                 "INSERT INTO {schema}.evaluations (run_id, questions_file, "
-                "questions_checksum, top_k, summary, details) "
-                "VALUES (%s, %s, %s, %s, %s, %s) RETURNING evaluation_id"
+                "questions_checksum, top_k, summary, details, token_budget) "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING evaluation_id"
             ),
             (
                 run_id,
@@ -452,6 +457,7 @@ class ProvenanceStore:
                 top_k,
                 Jsonb(summary),
                 Jsonb(details),
+                token_budget,
             ),
         ).fetchone()
         assert row is not None

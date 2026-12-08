@@ -187,7 +187,9 @@ Takes `--run-id`, `--run-name` or `--setup`, like `query`.
 
 Runs every labelled question against the run and scores the retrieved chunks
 against the labelled answer spans (recall, precision, first relevant rank, hit
-rate, MRR, nDCG) and reports the retrieved tokens. Run it once per run you want to compare. How it works and how
+rate, MRR, nDCG, answer coverage) and reports the retrieved tokens.
+`--token-budget N` replaces `--top-k`: each question gets as much ranked text as
+fits N tokens ([context budget](comparison.md#context-budget)). Run it once per run you want to compare. How it works and how
 to read the scores: [Evaluation](evaluation.md).
 
 ## Comparing evaluations
@@ -207,9 +209,10 @@ limits the list to one run.
 `compare` takes two or more evaluation IDs after `--eval-ids`, either full or
 just the start (four characters or more). It lists the chosen evaluations with
 their run, setup, questions file and date, then shows all scores side by side,
-per question group and overall. It warns when question files, corpora or top-k
-differ. A `-` means an evaluation has no value, for example one saved before that
-score existed. Resetting a run deletes its evaluations.
+per question group and overall. It warns when question files, corpora or limits
+(top-k, token budget) differ. A `-` means an evaluation has no value, for example one saved before that
+score existed. Resetting a run deletes its evaluations. Examples and how to read
+a comparison: [Comparing evaluations](comparison.md).
 
 ## Runs
 

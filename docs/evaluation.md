@@ -30,6 +30,7 @@ values are averages over the answerable questions.
 
 | Score | Range | What it tells you |
 |---|---|---|
+| [coverage](comparison.md#coverage) | 0–1 | Share of the answer's characters inside the retrieved text, repeated text counted once. The main score when comparing different chunk sizes. |
 | [recall](https://en.wikipedia.org/wiki/Precision_and_recall) | 0–1 | Share of a question's answer spans covered by a retrieved chunk. 1.0 means every span was found. |
 | [precision](https://en.wikipedia.org/wiki/Precision_and_recall) | 0–1 | Share of the k retrieved chunks that are relevant. It cannot reach 1.0 when fewer than k chunks can be relevant (one span gives at most 1/k). |
 | first relevant rank | 1–k, or `-` | Position of the first relevant chunk; `-` means none in the top k. |
@@ -62,8 +63,8 @@ How to use them:
   single number on its own.
 - Use recall and hit to see whether answers are found at all, mrr and ndcg to see
   how high they rank, and precision mainly to compare setups with the same k.
-- To compare chunk sizes, look at recall next to tokens, and adjust `--top-k`
-  until the sizes are similar.
+- To compare chunk sizes, give each the same `--token-budget` and look at
+  coverage ([comparing evaluations](comparison.md)).
 - Chunk size shifts the scores: large chunks overlap spans easily (high recall
   and hit) but fill the top k with long, diluted passages.
 - The sample has 25 questions (a few per group), so small differences are noise.

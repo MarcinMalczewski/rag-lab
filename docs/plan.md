@@ -35,7 +35,12 @@
    2. [x] One Qdrant collection per run.
    3. [x] `--run-id` and `--run-name` for `query` and `evaluate`.
    4. [x] `raglab reset` for one run.
-10. Compare chunking profiles and record experiment results.
+10. Compare chunking profiles and record experiment results
+    ([comparing evaluations](comparison.md)):
+    1. [ ] Larger corpus with longer documents and more labelled questions.
+    2. [x] Answer coverage score.
+    3. [x] Context budget (`--token-budget`), cutting the last chunk to fit.
+    4. [ ] Record the comparison results.
 11. Add hybrid retrieval, reranking, and late chunking as separate experiments.
 12. [x] Store question sets with `ingest-questions` (JSONL or parquet, local path
     or URL). Expected answers are a later task.

@@ -33,6 +33,8 @@ from rag_lab.templates import (
 )
 from rag_lab.vector_store import QdrantIndex, run_collection
 
+DEFAULT_TOP_K = 5
+
 
 def _print_setups(_: argparse.Namespace) -> int:
     output.setups_table(list_setups())
@@ -315,7 +317,9 @@ def _evaluate(args: argparse.Namespace) -> int:
     path = Path(args.questions)
     questions = load_questions(path)
     settings = get_settings()
-    output.info(f"Questions: {path} ({len(questions)} questions), top {args.top_k}")
+    top_k = DEFAULT_TOP_K if args.top_k is None else args.top_k
+    limit = output.limit_label(top_k, args.token_budget)
+    output.info(f"Questions: {path} ({len(questions)} questions), limit {limit}")
     try:
         with ProvenanceStore(
             settings.postgres_dsn, settings.provenance_schema
@@ -331,7 +335,8 @@ def _evaluate(args: argparse.Namespace) -> int:
                     get_embedder(settings, setup.embedding),
                     index,
                     store,
-                    args.top_k,
+                    top_k,
+                    args.token_budget,
                 )
             finally:
                 index.close()
@@ -339,9 +344,10 @@ def _evaluate(args: argparse.Namespace) -> int:
                 report.run_id,
                 str(path),
                 source_checksum(path),
-                args.top_k,
+                report.top_k,
                 report.summary,
                 result_details(report),
+                report.token_budget,
             )
     except psycopg.OperationalError as error:
         output.error(f"Cannot reach PostgreSQL (is ./start.sh running?): {error}")
@@ -506,6 +512,13 @@ def _add_run_selection(
     return group
 
 
+def _positive(value: str) -> int:
+    number = int(value)
+    if number < 1:
+        raise argparse.ArgumentTypeError("must be 1 or more")
+    return number
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Build the CLI parser without executing commands."""
     parser = argparse.ArgumentParser(prog="raglab")
@@ -557,7 +570,14 @@ def build_parser() -> argparse.ArgumentParser:
     )
     _add_run_selection(evaluate_parser, setup=True)
     evaluate_parser.add_argument("--questions", required=True)
-    evaluate_parser.add_argument("--top-k", type=int, default=5)
+    limits = evaluate_parser.add_mutually_exclusive_group()
+    # No argparse default: it would hide "--top-k 5" given with a budget.
+    limits.add_argument("--top-k", type=_positive, help="Results per question.")
+    limits.add_argument(
+        "--token-budget",
+        type=_positive,
+        help="Tokens of retrieved text per question, instead of --top-k.",
+    )
     evaluate_parser.set_defaults(handler=_evaluate)
 
     evaluations_parser = commands.add_parser(
