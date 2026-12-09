@@ -7,6 +7,7 @@ from conftest import FakeEmbedder
 from rag_lab.cli import build_parser, main
 from rag_lab.embeddings import EmbeddingError
 from rag_lab.provenance import ProvenanceStore
+from rag_lab.questions import QuestionSet, StoredQuestion
 from rag_lab.settings import get_settings
 from rag_lab.templates import source_checksum
 from rag_lab.vector_store import QdrantIndex
@@ -36,6 +37,8 @@ QUESTIONS = str(Path(__file__).parents[1] / "data" / "sample" / "questions.jsonl
         ("status", []),
         ("reset", ["--run-id", "x"]),
         ("runs", []),
+        ("ingest-questions", ["q.jsonl", "--template", "jsonl-questions"]),
+        ("delete-question-set", ["a" * 12]),
     ],
 )
 def test_allowed_commands_are_accepted(command: str, arguments: list[str]) -> None:
@@ -280,3 +283,152 @@ def test_evaluate_reports_setup_without_complete_run(
 
     assert status == 1
     assert "no complete run" in capsys.readouterr().out  # type: ignore[attr-defined]
+
+
+def test_ingest_questions_rejects_a_bad_template(capsys: object) -> None:
+    status = main(["ingest-questions", "q.jsonl", "--template", "jsonl-documents"])
+
+    assert status == 1
+    output = capsys.readouterr().out  # type: ignore[attr-defined]
+    assert "Source: q.jsonl" in output
+    assert "Question import failed:" in output
+    assert "Unknown template 'jsonl-documents'" in output
+
+
+def test_ingest_questions_rejects_an_unsupported_url(capsys: object) -> None:
+    status = main(
+        [
+            "ingest-questions",
+            "ftp://example.test/q.jsonl",
+            "--template",
+            "jsonl-questions",
+        ]
+    )
+
+    assert status == 1
+    output = capsys.readouterr().out  # type: ignore[attr-defined]
+    assert "Question import failed:" in output
+    assert "Unsupported URL scheme" in output
+
+
+def test_ingest_questions_stores_a_set(
+    postgres_settings: None, tmp_path: Path, capsys: object
+) -> None:
+    path = tmp_path / "questions.jsonl"
+    path.write_text(
+        '{"id": "b", "question": " second?", "group": "A"}\n'
+        '{"id": "a", "question": "First?"}\n',
+        encoding="utf-8",
+    )
+    settings = get_settings()
+    with ProvenanceStore(settings.postgres_dsn, settings.provenance_schema) as store:
+        runs_before = {run.run_id for run in store.list_runs()}
+
+    status = main(["ingest-questions", str(path), "--template", "jsonl-questions"])
+    output = capsys.readouterr().out  # type: ignore[attr-defined]
+    version = source_checksum(path)
+
+    assert status == 0
+    assert f"Source: {path}" in output
+    assert f"Question set (source checksum): {version[:12]}" in output
+    assert "Stored 2 questions (2 new, 0 already stored)" in output
+    with ProvenanceStore(settings.postgres_dsn, settings.provenance_schema) as store:
+        assert store.get_question_set(version) == QuestionSet(
+            version, str(path), path.name
+        )
+        assert store.load_question_set(version) == [
+            StoredQuestion("a", "First?"),
+            StoredQuestion("b", " second?"),
+        ]
+        assert {run.run_id for run in store.list_runs()} == runs_before
+
+    status = main(["ingest-questions", str(path), "--template", "jsonl-questions"])
+    output = capsys.readouterr().out  # type: ignore[attr-defined]
+    assert status == 0
+    assert "Stored 2 questions (0 new, 2 already stored)" in output
+
+
+def _stored_set(sha: str, *, questions: int = 1) -> None:
+    settings = get_settings()
+    rows = [StoredQuestion(f"q{index}", "What?") for index in range(questions)]
+    with ProvenanceStore(settings.postgres_dsn, settings.provenance_schema) as store:
+        store.save_question_set(
+            sha, "data/scifact/queries.parquet", "queries.parquet", rows
+        )
+
+
+def test_delete_question_set_removes_the_set_after_yes(
+    postgres_settings: None, monkeypatch: pytest.MonkeyPatch, capsys: object
+) -> None:
+    sha = "c0ffee" + "ab" * 29
+    _stored_set(sha, questions=2)
+    monkeypatch.setattr("builtins.input", lambda _: "y")
+
+    status = main(["delete-question-set", sha[:12]])
+    output = capsys.readouterr().out  # type: ignore[attr-defined]
+
+    assert status == 0
+    assert f"Question set {sha[:12]}" in output
+    assert "name: queries.parquet" in output
+    assert "link: data/scifact/queries.parquet" in output
+    assert "questions: 2" in output
+    assert "Permanently delete this question set and its 2 questions?" in output
+    assert f"Deleted question set {sha[:12]} and its 2 questions." in output
+    settings = get_settings()
+    with ProvenanceStore(settings.postgres_dsn, settings.provenance_schema) as store:
+        assert store.get_question_set(sha) is None
+        assert store.load_question_set(sha) == []
+
+
+def test_delete_question_set_cancel_keeps_the_set(
+    postgres_settings: None, monkeypatch: pytest.MonkeyPatch, capsys: object
+) -> None:
+    sha = "decaf0" + "cd" * 29
+    _stored_set(sha)
+    monkeypatch.setattr("builtins.input", lambda _: "n")
+
+    status = main(["delete-question-set", sha])
+    output = capsys.readouterr().out  # type: ignore[attr-defined]
+
+    assert status == 1
+    assert "Delete cancelled." in output
+    settings = get_settings()
+    with ProvenanceStore(settings.postgres_dsn, settings.provenance_schema) as store:
+        assert store.get_question_set(sha) is not None
+        assert store.count_questions(sha) == 1
+
+
+def test_delete_question_set_reports_a_missing_checksum(
+    postgres_settings: None, capsys: object
+) -> None:
+    status = main(["delete-question-set", "0123456789ab"])
+    output = capsys.readouterr().out  # type: ignore[attr-defined]
+
+    assert status == 1
+    assert "No question set matches '0123456789ab'" in output
+
+
+def test_delete_question_set_reports_an_ambiguous_prefix(
+    postgres_settings: None, capsys: object
+) -> None:
+    prefix = "bada55c0ffee"
+    _stored_set(prefix + "a" * 52)
+    _stored_set(prefix + "b" * 52)
+
+    status = main(["delete-question-set", prefix])
+    output = capsys.readouterr().out  # type: ignore[attr-defined]
+
+    assert status == 1
+    assert f"'{prefix}' matches more than one question set" in output
+    settings = get_settings()
+    with ProvenanceStore(settings.postgres_dsn, settings.provenance_schema) as store:
+        assert store.get_question_set(prefix + "a" * 52) is not None
+        assert store.get_question_set(prefix + "b" * 52) is not None
+
+
+def test_delete_question_set_rejects_a_short_checksum(capsys: object) -> None:
+    status = main(["delete-question-set", "abc"])
+    output = capsys.readouterr().out  # type: ignore[attr-defined]
+
+    assert status == 1
+    assert "at least 12 hexadecimal characters" in output
