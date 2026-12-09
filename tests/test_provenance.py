@@ -7,6 +7,7 @@ import pytest
 from conftest import unique_id
 from rag_lab.documents import Document
 from rag_lab.provenance import ProvenanceStore
+from rag_lab.questions import QuestionSet, StoredQuestion
 from rag_lab.settings import get_settings
 from rag_lab.setups import Setup, get_setup
 
@@ -61,3 +62,69 @@ def test_documents_round_trip_and_are_immutable_per_corpus(
     assert store.load_documents(v1) == [documents[1], documents[0]]
     assert [d.text for d in store.load_documents(v2)] == ["other corpus"]
     assert store.load_documents(unique_id("missing")) == []
+
+
+def test_questions_round_trip_and_are_immutable_per_version(
+    store: ProvenanceStore,
+) -> None:
+    v1, v2 = unique_id("q1"), unique_id("q2")
+    questions = [StoredQuestion("b", "second"), StoredQuestion("a", "first")]
+    store.save_question_set(v1, "data/first.jsonl", "first.jsonl", questions)
+    store.save_question_set(
+        v1, "data/other.jsonl", "other.jsonl", [StoredQuestion("a", "changed")]
+    )
+    store.save_question_set(
+        v2, "https://example.test/a/", None, [StoredQuestion("a", "other set")]
+    )
+
+    assert store.get_question_set(v1) == QuestionSet(
+        v1, "data/first.jsonl", "first.jsonl"
+    )
+    assert store.load_question_set(v1) == [questions[1], questions[0]]
+    assert store.count_questions(v1) == 2
+    assert store.get_question_set(v2) == QuestionSet(
+        v2, "https://example.test/a/", None
+    )
+    assert [q.text for q in store.load_question_set(v2)] == ["other set"]
+    assert store.get_question_set(unique_id("missing")) is None
+    assert store.load_question_set(unique_id("missing")) == []
+
+
+def test_deleting_a_question_set_deletes_its_questions(
+    store: ProvenanceStore,
+) -> None:
+    sha = unique_id("gone")
+    store.save_question_set(sha, "data/q.jsonl", "q.jsonl", [StoredQuestion("a", "q")])
+
+    store.delete_question_set(sha)
+
+    assert store.get_question_set(sha) is None
+    assert store.load_question_set(sha) == []
+    store.delete_question_set(sha)
+
+
+def test_find_question_set_matches_a_checksum_prefix(store: ProvenanceStore) -> None:
+    sha = "a1b2c3d4e5f6" + "ab" * 26
+    store.save_question_set(sha, "data/q.jsonl", "q.jsonl", [StoredQuestion("a", "q")])
+
+    assert store.find_question_set(sha) == QuestionSet(sha, "data/q.jsonl", "q.jsonl")
+    assert store.find_question_set(sha[:12].upper()) == QuestionSet(
+        sha, "data/q.jsonl", "q.jsonl"
+    )
+
+
+def test_find_question_set_rejects_a_bad_checksum(store: ProvenanceStore) -> None:
+    prefix = "abcdefabcdef"
+    store.save_question_set(
+        prefix + "a" * 52, "data/a.jsonl", "a.jsonl", [StoredQuestion("a", "q")]
+    )
+    store.save_question_set(
+        prefix + "b" * 52, "data/b.jsonl", "b.jsonl", [StoredQuestion("b", "q")]
+    )
+
+    with pytest.raises(ValueError, match="at least 12 hexadecimal"):
+        store.find_question_set("abc")
+    with pytest.raises(ValueError, match="No question set matches"):
+        store.find_question_set("0123456789ab")
+    with pytest.raises(ValueError, match="more than one question set"):
+        store.find_question_set(prefix)
