@@ -8,7 +8,7 @@
    2. [x] `jsonl-documents` template (manual data, `data/sample/`).
    3. [x] `parquet-documents` template (local parquet or `http`/`https` URL; columns `_id`, `text`, `title`).
    4. [ ] MS MARCO template.
-   5. [ ] SQuAD template.
+   5. [ ] SQuAD template and question converter ([plan](squad-design.md)).
 4. Add normalized document storage and deterministic chunk identities:
    1. [x] Store normalized documents in PostgreSQL, keyed by corpus version
       (source checksum).
@@ -46,4 +46,5 @@
     or URL). Expected answers are a later task.
 13. [x] `raglab delete-question-set` deletes one set and its questions after
     confirmation.
-
+14. [ ] Evaluate the BeIR datasets with document-level labels
+    ([plan](beir-evaluation-design.md)).

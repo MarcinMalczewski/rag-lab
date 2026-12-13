@@ -3,8 +3,7 @@
 The CLI works with a small set of setups and ingestion templates defined in
 code. A **setup** is an embedding profile plus a chunking profile (and the
 retrieval mode); a **template** converts one input format into normalized
-documents. The examples use the `nomic-naive-100-0` setup. Each corpus example
-ingests one source and then queries that source.
+documents. The examples use the `nomic-naive-100-0` setup.
 
 Sections: [Setup](#setup) · [Discovering setups and templates](#discovering-setups-and-templates) ·
 [Corpus examples](#corpus-examples) · [Ingestion](#ingestion) · [Question sets](#question-sets) ·
@@ -63,45 +62,8 @@ not implemented. `templates` lists the valid values for `--template`:
 
 ## Corpus examples
 
-Each block ingests one corpus into a named run and then queries that run. The
-question matches the corpus. Names must be unique, so pick another name (or
-reset the run) to ingest a corpus again.
-
-### Sample JSONL
-
-Ten local documents: retrieval methods, the first ascent of Everest, filter
-coffee, and photosynthesis. File: `data/sample/documents.jsonl`.
-
-```bash
-uv run raglab ingest data/sample/documents.jsonl --template jsonl-documents --setup nomic-naive-100-0 --run-name sample
-uv run raglab query "What is late chunking?" --run-name sample
-```
-
-### NFCorpus
-
-Nutrition articles (BeIR). One document per row, columns `_id`, `text`, `title`.
-
-```bash
-uv run raglab ingest \
-  https://huggingface.co/datasets/BeIR/nfcorpus/resolve/main/corpus/corpus-00000-of-00001.parquet \
-  --template parquet-documents \
-  --setup nomic-naive-100-0 \
-  --run-name nfcorpus
-uv run raglab query "Does drinking coffee affect health?" --run-name nfcorpus
-```
-
-### SciFact
-
-Scientific paper abstracts (BeIR). Same columns and template as NFCorpus.
-
-```bash
-uv run raglab ingest \
-  https://huggingface.co/datasets/BeIR/scifact/resolve/main/corpus/corpus-00000-of-00001.parquet \
-  --template parquet-documents \
-  --setup nomic-naive-100-0 \
-  --run-name scifact
-uv run raglab query "How does obesity lead to insulin resistance?" --run-name scifact
-```
+Ready-to-copy commands for the sample, NFCorpus, SciFact and ArguAna, with links
+to each dataset, are in [Datasets](datasets.md).
 
 ## Ingestion
 
@@ -128,7 +90,7 @@ are `_id`, `text`, and `title`. Other columns are ignored. A blank title is
 stored as no title. The source may be a local path or an `http`/`https` URL.
 A URL is downloaded into `data/cache/` and reused until it is older than
 `CACHE_MAX_AGE_DAYS` (default 30). Delete the cached file to download it again.
-The NFCorpus and SciFact commands are in [Corpus examples](#corpus-examples).
+Commands for public datasets are in [Datasets](datasets.md).
 
 ## Querying
 
@@ -136,8 +98,8 @@ The NFCorpus and SciFact commands are in [Corpus examples](#corpus-examples).
 uv run raglab query "What is late chunking?" --run-name sample --top-k 5
 ```
 
-Needs: a complete run (ingest first). Questions for each corpus are in
-[Corpus examples](#corpus-examples).
+Needs: a complete run (ingest first). Example questions for each dataset are in
+[Datasets](datasets.md).
 
 Choose the run with exactly one of `--run-id`, `--run-name`, or `--setup` (that
 setup's newest complete run). The setup, and so the embedding model, comes from
