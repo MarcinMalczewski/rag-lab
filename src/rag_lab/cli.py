@@ -14,6 +14,11 @@ from rag_lab.embeddings import EmbeddingError, get_embedder
 from rag_lab.evaluation import evaluate_run, load_questions, result_details
 from rag_lab.indexing import index_chunks
 from rag_lab.provenance import ProvenanceStore, Run
+from rag_lab.questions import (
+    get_question_template,
+    question_set_checksum,
+    question_set_name,
+)
 from rag_lab.retrieval import search_run
 from rag_lab.runs import find_run, reset_run, searchable_run, validate_run_name
 from rag_lab.settings import Settings, get_settings
@@ -79,6 +84,89 @@ def _ingest(args: argparse.Namespace) -> int:
     except ValueError as error:
         output.error(f"Ingest failed: {error}")
         return 1
+    return 0
+
+
+def _ingest_questions(args: argparse.Namespace) -> int:
+    """Store a question set from a local file or an http(s) URL.
+
+    Returns 0 after the set is saved. Returns 1 when the template, the file,
+    the download, or PostgreSQL fails. Does not start a run.
+    """
+    settings = get_settings()
+    output.info(f"Source: {args.source}")
+    try:
+        template = get_question_template(args.template)
+        source = resolve_source(
+            args.source,
+            max_age_days=settings.cache_max_age_days,
+            max_retries=settings.model_max_retries,
+            timeout_seconds=settings.model_request_timeout_seconds,
+        )
+        if source != Path(args.source):
+            output.success(f"Cached: {source}")
+        questions = template.load(source)
+        version = source_checksum(source)
+        with ProvenanceStore(
+            settings.postgres_dsn, settings.provenance_schema
+        ) as store:
+            existing = store.count_questions(version)
+            store.save_question_set(
+                version, args.source, question_set_name(args.source), questions
+            )
+        output.success(f"Question set (source checksum): {version[:12]}")
+        new = len(questions) - existing
+        output.success(
+            f"Stored {len(questions)} questions ({new} new, {existing} already stored)"
+        )
+    except psycopg.OperationalError as error:
+        output.error(f"Cannot reach PostgreSQL (is ./start.sh running?): {error}")
+        return 1
+    except ValueError as error:
+        output.error(f"Question import failed: {error}")
+        return 1
+    return 0
+
+
+def _delete_question_set(args: argparse.Namespace) -> int:
+    """Delete one question set and its questions after a yes answer.
+
+    The checksum is the 12 characters ``ingest-questions`` prints, or any
+    longer prefix of that sha. Returns 0 after the delete. Returns 1 when
+    the answer is not yes, the checksum is not 12 or more hex characters,
+    no set matches, or more than one set matches.
+    """
+    try:
+        checksum = question_set_checksum(args.checksum)
+    except ValueError as error:
+        output.error(f"Delete failed: {error}")
+        return 1
+    settings = get_settings()
+    try:
+        with ProvenanceStore(
+            settings.postgres_dsn, settings.provenance_schema
+        ) as store:
+            question_set = store.find_question_set(checksum)
+            count = store.count_questions(question_set.sha)
+            output.info(f"Question set {question_set.sha[:12]}")
+            output.info(f"name: {question_set.name or '-'}")
+            output.info(f"link: {question_set.link}")
+            output.info(f"questions: {count}")
+            if not _confirmed(
+                f"Permanently delete this question set and its {count} questions?"
+            ):
+                output.warning("Delete cancelled.")
+                return 1
+            store.delete_question_set(question_set.sha)
+    except psycopg.OperationalError as error:
+        output.error(f"Cannot reach PostgreSQL (is ./start.sh running?): {error}")
+        return 1
+    except ValueError as error:
+        output.error(f"Delete failed: {error}")
+        return 1
+    output.success(
+        f"Deleted question set {question_set.sha[:12]} and its {count} questions."
+    )
     return 0
 
 
@@ -396,6 +484,23 @@ def build_parser() -> argparse.ArgumentParser:
         "--verbose", action="store_true", help="List every loaded document."
     )
     ingest_parser.set_defaults(handler=_ingest)
+
+    questions_parser = commands.add_parser(
+        "ingest-questions", help="Store a set of questions."
+    )
+    questions_parser.add_argument("source")
+    questions_parser.add_argument("--template", required=True)
+    questions_parser.set_defaults(handler=_ingest_questions)
+
+    delete_questions_parser = commands.add_parser(
+        "delete-question-set",
+        help="Delete one question set and its questions.",
+    )
+    delete_questions_parser.add_argument(
+        "checksum",
+        help="Checksum printed by ingest-questions, or a longer prefix.",
+    )
+    delete_questions_parser.set_defaults(handler=_delete_question_set)
 
     query_parser = commands.add_parser("query", help="Query an indexed run.")
     query_parser.add_argument("query")

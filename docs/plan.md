@@ -37,4 +37,8 @@
    4. [x] `raglab reset` for one run.
 10. Compare chunking profiles and record experiment results.
 11. Add hybrid retrieval, reranking, and late chunking as separate experiments.
+12. [x] Store question sets with `ingest-questions` (JSONL or parquet, local path
+    or URL). Expected answers are a later task.
+13. [x] `raglab delete-question-set` deletes one set and its questions after
+    confirmation.
 

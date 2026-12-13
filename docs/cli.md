@@ -7,9 +7,9 @@ documents. The examples use the `nomic-naive-100-0` setup. Each corpus example
 ingests one source and then queries that source.
 
 Sections: [Setup](#setup) · [Discovering setups and templates](#discovering-setups-and-templates) ·
-[Corpus examples](#corpus-examples) · [Ingestion](#ingestion) · [Querying](#querying) ·
-[Evaluation](#evaluation) · [Runs](#runs) · [Reset and status](#reset-and-status) ·
-[Development](#development)
+[Corpus examples](#corpus-examples) · [Ingestion](#ingestion) · [Question sets](#question-sets) ·
+[Querying](#querying) · [Evaluation](#evaluation) · [Runs](#runs) ·
+[Reset and status](#reset-and-status) · [Development](#development)
 
 Typical flow (copy and paste):
 
@@ -144,6 +144,37 @@ setup's newest complete run). The setup, and so the embedding model, comes from
 the run. Prints the run used and the `--top-k` (default 5) best passages with
 score, document, character range and a text preview. Query prefixes
 (`search_query:`) are not applied yet.
+
+## Question sets
+
+```bash
+uv run raglab ingest-questions data/sample/questions.jsonl --template jsonl-questions
+uv run raglab ingest-questions https://example.test/questions.parquet --template parquet-questions
+```
+
+Stores the questions from a JSONL or parquet file in PostgreSQL. A question is an
+id and its text. The set is a row with the source link, a name taken from the
+filename, and the SHA-256 of the file. Importing the same file again does not
+change stored rows. Deleting the set deletes its questions.
+
+```bash
+uv run raglab delete-question-set 1c37956c5dc8
+```
+
+Deletes that set and its questions. The argument is the 12-character checksum
+`ingest-questions` prints, or any longer prefix of the sha. The command shows
+the name, the link, and the question count, then asks for confirmation. Anything
+but `y` cancels. A missing checksum, or a prefix that matches more than one set,
+deletes nothing.
+
+`--template` is `jsonl-questions` or `parquet-questions`. The id is `id`, or
+`_id` when `id` is absent. The question is `question`, or `text` when
+`question` is absent. Other fields, including `group` and `relevant` in the
+sample file, are ignored. A path or an `http`/`https` URL works the same way
+as `ingest`.
+
+This does not create a run and does not score anything. `evaluate` still reads a
+questions file from disk. Expected answers are a later task.
 
 ## Evaluation
 

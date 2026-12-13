@@ -10,6 +10,7 @@ from psycopg import sql
 from psycopg.types.json import Jsonb
 
 from rag_lab.documents import Document
+from rag_lab.questions import QuestionSet, StoredQuestion, question_set_checksum
 from rag_lab.setups import Setup
 
 _TABLES = """
@@ -25,6 +26,18 @@ CREATE TABLE IF NOT EXISTS {schema}.documents (
     text TEXT NOT NULL,
     metadata JSONB NOT NULL DEFAULT '{{}}',
     PRIMARY KEY (corpus_version, document_id)
+);
+CREATE TABLE IF NOT EXISTS {schema}.question_sets (
+    sha TEXT PRIMARY KEY,
+    link TEXT NOT NULL,
+    name TEXT
+);
+CREATE TABLE IF NOT EXISTS {schema}.questions (
+    question_set_sha TEXT NOT NULL REFERENCES {schema}.question_sets(sha)
+        ON DELETE CASCADE,
+    question_id TEXT NOT NULL,
+    text TEXT NOT NULL,
+    PRIMARY KEY (question_set_sha, question_id)
 );
 CREATE TABLE IF NOT EXISTS {schema}.runs (
     run_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -152,6 +165,109 @@ class ProvenanceStore:
                     for document in documents
                 ],
             )
+
+    def save_question_set(
+        self,
+        sha: str,
+        link: str,
+        name: str | None,
+        questions: list[StoredQuestion],
+    ) -> None:
+        """Store a question set and its questions.
+
+        Re-saving the same checksum leaves the stored link, name, and question
+        text untouched. A different checksum is a different set.
+        """
+        with self._conn.cursor() as cursor:
+            cursor.execute(
+                self._q(
+                    "INSERT INTO {schema}.question_sets (sha, link, name) "
+                    "VALUES (%s, %s, %s) ON CONFLICT DO NOTHING"
+                ),
+                (sha, link, name),
+            )
+            cursor.executemany(
+                self._q(
+                    "INSERT INTO {schema}.questions "
+                    "(question_set_sha, question_id, text) "
+                    "VALUES (%s, %s, %s) ON CONFLICT DO NOTHING"
+                ),
+                [(sha, question.question_id, question.text) for question in questions],
+            )
+
+    def get_question_set(self, sha: str) -> QuestionSet | None:
+        """Return one question set, or None when that checksum is not stored."""
+        row = self._conn.execute(
+            self._q(
+                "SELECT sha, link, name FROM {schema}.question_sets WHERE sha = %s"
+            ),
+            (sha,),
+        ).fetchone()
+        if row is None:
+            return None
+        return QuestionSet(str(row[0]), str(row[1]), row[2])
+
+    def find_question_set(self, checksum: str) -> QuestionSet:
+        """Return the one set whose sha starts with this checksum.
+
+        The checksum must be at least 12 hexadecimal characters. Upper case
+        is matched as lower case. Raises ValueError when the checksum is
+        invalid, no set matches, or more than one set matches.
+        """
+        normalized = question_set_checksum(checksum)
+        rows = self._conn.execute(
+            self._q(
+                "SELECT sha, link, name FROM {schema}.question_sets "
+                "WHERE starts_with(sha, %s) ORDER BY sha"
+            ),
+            (normalized,),
+        ).fetchall()
+        if not rows:
+            raise ValueError(f"No question set matches '{checksum}'.")
+        if len(rows) > 1:
+            raise ValueError(f"'{checksum}' matches more than one question set.")
+        sha, link, name = rows[0]
+        return QuestionSet(str(sha), str(link), name if name is None else str(name))
+
+    def delete_question_set(self, sha: str) -> None:
+        """Delete a question set and every question that belongs to it.
+
+        Does nothing when the checksum is not stored.
+        """
+        self._conn.execute(
+            self._q("DELETE FROM {schema}.question_sets WHERE sha = %s"),
+            (sha,),
+        )
+
+    def count_questions(self, sha: str) -> int:
+        """Return how many questions are stored for one set.
+
+        Returns 0 when the checksum has no rows.
+        """
+        row = self._conn.execute(
+            self._q(
+                "SELECT count(*) FROM {schema}.questions WHERE question_set_sha = %s"
+            ),
+            (sha,),
+        ).fetchone()
+        assert row is not None
+        return int(row[0])
+
+    def load_question_set(self, sha: str) -> list[StoredQuestion]:
+        """Return the questions of one set ordered by question ID.
+
+        Returns an empty list when the checksum has no rows.
+        """
+        rows = self._conn.execute(
+            self._q(
+                "SELECT question_id, text FROM {schema}.questions "
+                "WHERE question_set_sha = %s ORDER BY question_id"
+            ),
+            (sha,),
+        ).fetchall()
+        return [
+            StoredQuestion(str(question_id), str(text)) for question_id, text in rows
+        ]
 
     def count_documents(self, corpus_version: str) -> int:
         row = self._conn.execute(
