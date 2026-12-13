@@ -364,17 +364,24 @@ def test_delete_question_set_removes_the_set_after_yes(
 ) -> None:
     sha = "c0ffee" + "ab" * 29
     _stored_set(sha, questions=2)
-    monkeypatch.setattr("builtins.input", lambda _: "y")
+    asked: list[str] = []
+
+    def answer_yes(prompt: str) -> str:
+        asked.append(prompt)
+        return "y"
+
+    monkeypatch.setattr("builtins.input", answer_yes)
 
     status = main(["delete-question-set", sha[:12]])
     output = capsys.readouterr().out  # type: ignore[attr-defined]
 
     assert status == 0
+    # The question goes through input(), so it is the prompt, not printed output.
+    assert asked == ["Permanently delete this question set and its 2 questions? [y/N] "]
     assert f"Question set {sha[:12]}" in output
     assert "name: queries.parquet" in output
     assert "link: data/scifact/queries.parquet" in output
     assert "questions: 2" in output
-    assert "Permanently delete this question set and its 2 questions?" in output
     assert f"Deleted question set {sha[:12]} and its 2 questions." in output
     settings = get_settings()
     with ProvenanceStore(settings.postgres_dsn, settings.provenance_schema) as store:
