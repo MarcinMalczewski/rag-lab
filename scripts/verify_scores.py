@@ -19,7 +19,7 @@ from typing import Any
 
 from rag_lab.provenance import Evaluation, ProvenanceStore
 from rag_lab.settings import get_settings
-from rag_lab.setups import CHUNKING_PROFILES
+from rag_lab.setups import get_setup
 
 SAMPLE = Path(__file__).parents[1] / "data" / "sample"
 TOKEN = re.compile(r"\w+|[^\w\s]")
@@ -100,10 +100,7 @@ def scores(
 
 def check(evaluation: Evaluation) -> list[str]:
     """Return every difference between the saved and recalculated results."""
-    # By the id's ending, so evaluations of replaced setups can still be checked.
-    profile = next(
-        c for c in CHUNKING_PROFILES if evaluation.setup_id.endswith(f"-{c.id}")
-    )
+    profile = get_setup(evaluation.setup_id).chunking
     assert profile.chunk_size_tokens is not None
     assert profile.chunk_overlap_tokens is not None
     chunks = {

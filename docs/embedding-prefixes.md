@@ -3,6 +3,10 @@
 Status: implemented. Step 12 of the
 [implementation plan](plan.md).
 
+> Later cleanup: all earlier data was wiped, so the compatibility parts below
+> (leaving empty prefixes out of stored definitions, messages for old nomic runs)
+> were removed again.
+
 ## Context
 
 `nomic-embed-text` expects a task prefix on every input. Before this change raw

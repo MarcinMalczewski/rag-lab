@@ -12,8 +12,8 @@
 - Qdrant and PostgreSQL run locally through Docker Compose (`./start.sh`, ports
   6333 and 5433). Embeddings come from Ollama or a local Hugging Face model,
   depending on the setup.
-- The PostgreSQL `rag` schema is created on first use. Small migrations that are
-  safe to repeat run when the store is opened.
+- The PostgreSQL `rag` schema is created on first use. There are no migrations:
+  after a schema change, wipe the development database and ingest again.
 
 ## Indexing
 

@@ -149,17 +149,14 @@ def runs_table(runs: Sequence[Run]) -> None:
     table.add_column("Started")
     table.add_column("Points", justify="right")
     for run in runs:
-        status = run.status
-        if status == "complete" and run.collection is None:
-            status = "unavailable"
-        style = {"complete": "success", "failed": "error"}.get(status, "muted")
+        style = {"complete": "success", "failed": "error"}.get(run.status, "muted")
         _add_row(
             table,
             Text(run.name or "-"),
             run.run_id,
             run.setup_id,
             Text(run.source or "-"),
-            Text(status, style=STYLES[style]),
+            Text(run.status, style=STYLES[style]),
             f"{run.started_at:%Y-%m-%d %H:%M}",
             str(run.points),
         )
@@ -294,7 +291,7 @@ def _metrics_table(title: str, *leading: str) -> Table:
 
 
 def _metric_cells(metrics: dict[str, Any] | None) -> list[str | Text]:
-    # Evaluations saved by earlier versions lack some metrics: shown as "-".
+    # No metrics (no answerable question, or a group only one side has): "-".
     values = metrics or {}
     tokens = values.get("retrieved_tokens")
     return [

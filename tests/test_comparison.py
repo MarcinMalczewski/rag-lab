@@ -145,13 +145,9 @@ def test_cli_lists_and_compares(
     assert main(["evaluations"]) == 0
     assert "No evaluations yet" in capsys.readouterr().out
 
-    old = {
-        "overall": {k: METRICS[k] for k in ("questions", "recall", "precision")}
-        | {"hit_rate": 1.0, "mrr": 1.0},
-        "groups": {"B": METRICS},
-    }
+    other = {"overall": METRICS, "groups": {"B": METRICS}}
     first = saved(store, name="alpha")
-    second = saved(store, name="beta", top_k=10, summary=old)
+    second = saved(store, name="beta", top_k=10, summary=other)
 
     assert main(["evaluations"]) == 0
     listing = capsys.readouterr().out

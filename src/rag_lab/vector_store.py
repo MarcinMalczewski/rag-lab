@@ -123,17 +123,6 @@ class QdrantIndex:
             name, count_filter=_matching(payload_equals), exact=True
         ).count
 
-    def delete_points(self, name: str, **payload_equals: str) -> None:
-        """Delete the points whose payload fields equal the given values."""
-        if not payload_equals:
-            raise ValueError("Refusing to delete points without a filter.")
-        if self._client.collection_exists(name):
-            self._client.delete(
-                name,
-                points_selector=models.FilterSelector(filter=_matching(payload_equals)),
-                wait=True,
-            )
-
     def delete_collection(self, name: str) -> None:
         """Drop a collection if it exists."""
         if self._client.collection_exists(name):

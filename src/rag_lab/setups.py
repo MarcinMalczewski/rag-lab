@@ -94,21 +94,8 @@ SETUPS: dict[str, Setup] = {
 }
 
 
-# Setups that no longer exist, with the one to use instead. Their indexes hold
-# nomic vectors made without prefixes, so they must not be searched.
-REPLACED_SETUPS: dict[str, str] = {
-    f"nomic-{chunking.id}": f"nomic-prefixed-{chunking.id}"
-    for chunking in CHUNKING_PROFILES
-}
-
-
 def get_setup(setup_id: str) -> Setup:
     """Return a setup or raise a clear error for an unknown ID."""
-    if setup_id in REPLACED_SETUPS:
-        raise ValueError(
-            f"Setup '{setup_id}' was replaced by '{REPLACED_SETUPS[setup_id]}', which "
-            "adds nomic's task prefixes. Ingest again with that setup."
-        )
     try:
         return SETUPS[setup_id]
     except KeyError as error:

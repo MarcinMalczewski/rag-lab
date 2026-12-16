@@ -4,9 +4,7 @@ import uuid
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
-import psycopg
 import pytest
-from psycopg import sql
 
 from conftest import FakeEmbedder, unique_id
 from rag_lab.cli import main
@@ -90,7 +88,7 @@ def test_only_complete_runs_with_vectors_are_searchable(
         searchable_run(store, run_id=run_id)
 
     store.finish_run(run_id)
-    with pytest.raises(ValueError, match="no vectors left"):
+    with pytest.raises(ValueError, match="has no vectors"):
         searchable_run(store, run_id=run_id)
     with pytest.raises(ValueError, match="no complete run"):
         searchable_run(store, setup_id=setup.id)
@@ -99,12 +97,10 @@ def test_only_complete_runs_with_vectors_are_searchable(
     assert searchable_run(store, setup_id=setup.id).run_id == run_id
 
 
-def indexed_run(
-    store: ProvenanceStore, index: QdrantIndex, collection: str | None = None
-) -> Run:
-    """A complete run with two points, optionally in a shared collection."""
+def indexed_run(store: ProvenanceStore, index: QdrantIndex) -> Run:
+    """A complete run with two points in its own collection."""
     run_id = store.start_run(new_setup(store).id, "t", "c", name=unique_id("name"))
-    name = collection or f"run-{run_id}"
+    name = f"run-{run_id}"
     index.ensure_collection(name, 2)
     ids = [str(uuid.uuid4()), str(uuid.uuid4())]
     index.upsert(name, ids, [[1, 0], [0, 1]], [{"run_id": run_id}] * 2)
@@ -130,70 +126,6 @@ def test_reset_deletes_the_run_its_vectors_and_evaluations(
     assert not index.exists(f"run-{run.run_id}")
     assert store.count_evaluations(other.run_id) == 1  # others are untouched
     store.start_run(run.setup_id, "t", name=run.name)  # name is free again
-
-
-def test_reset_of_a_shared_collection_only_removes_that_run(
-    store: ProvenanceStore, qdrant_url: str
-) -> None:
-    index = QdrantIndex(qdrant_url)
-    shared = unique_id("shared")
-    first = indexed_run(store, index, shared)
-    second = indexed_run(store, index, shared)
-
-    reset_run(first, index, store)
-
-    assert index.count(shared, run_id=first.run_id) == 0
-    assert index.count(shared, run_id=second.run_id) == 2
-
-    reset_run(second, index, store)
-
-    assert not index.exists(shared)  # dropped once empty
-
-
-def test_migration_upgrades_old_tables_and_records_shared_collections(
-    postgres_settings: None,
-) -> None:
-    dsn = get_settings().postgres_dsn
-    schema = f"old_{uuid.uuid4().hex[:8]}"
-    kept, overwritten = str(uuid.uuid4()), str(uuid.uuid4())
-    with psycopg.connect(dsn, autocommit=True) as conn:
-        for statement in (
-            "CREATE SCHEMA {s}",
-            "CREATE TABLE {s}.setups (setup_id TEXT PRIMARY KEY, "
-            "definition JSONB NOT NULL, registered_at TIMESTAMPTZ DEFAULT now())",
-            "CREATE TABLE {s}.runs (run_id UUID PRIMARY KEY, "
-            "setup_id TEXT NOT NULL, template_id TEXT NOT NULL, "
-            "corpus_version TEXT, status TEXT NOT NULL, "
-            "started_at TIMESTAMPTZ NOT NULL DEFAULT now(), "
-            "finished_at TIMESTAMPTZ DEFAULT now())",
-            "CREATE TABLE {s}.vector_refs (run_id UUID NOT NULL, "
-            "collection TEXT NOT NULL, point_id TEXT NOT NULL, "
-            "PRIMARY KEY (collection, point_id))",
-        ):
-            conn.execute(sql.SQL(statement).format(s=sql.Identifier(schema)))
-        for run_id in (kept, overwritten):
-            conn.execute(
-                sql.SQL(
-                    "INSERT INTO {s}.runs (run_id, setup_id, template_id, status) "
-                    "VALUES (%s, 'old', 't', 'complete')"
-                ).format(s=sql.Identifier(schema)),
-                (run_id,),
-            )
-        conn.execute(
-            sql.SQL(
-                "INSERT INTO {s}.vector_refs VALUES (%s, 'shared', 'p1'), "
-                "(%s, 'shared', 'p2')"
-            ).format(s=sql.Identifier(schema)),
-            (kept, kept),
-        )
-
-    for _ in range(2):  # repeating the migration changes nothing
-        with ProvenanceStore(dsn, schema) as upgraded:
-            runs = {run.run_id: run for run in upgraded.list_runs()}
-
-    assert (runs[kept].collection, runs[kept].points) == ("shared", 2)
-    assert runs[overwritten].collection is None
-    assert runs[kept].name is None and runs[kept].source is None
 
 
 SAMPLE = Path(__file__).parents[1] / "data" / "sample"

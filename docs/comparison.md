@@ -108,17 +108,13 @@ One budget can hide a crossover, so evaluate each system at a few, such as 250,
 that is ahead at every budget is better. If the order changes, the choice depends
 on how much text you can afford.
 
-Measured on the sample questions with `nomic-embed-text` **without task
-prefixes**, before the `nomic-prefixed` setups (coverage):
+Measured on the sample questions with the `nomic-prefixed` setups (coverage):
 
 | Budget | 100-token chunks | 500-token chunks |
 |---|---|---|
-| 250 | 0.75 | 0.40 |
-| 500 | 0.88 | 0.72 |
-| 1000 | 0.97 | 0.83 |
-
-With prefixes, coverage at 500 tokens was 0.90 and 0.81. The other budgets have
-not been measured again.
+| 250 | 0.90 | 0.40 |
+| 500 | 0.90 | 0.81 |
+| 1000 | 0.95 | 0.84 |
 
 The small chunks are ahead at every budget. Remember that the sample documents are
 shorter than 500 tokens, so this says little about longer documents.

@@ -114,10 +114,6 @@ score, document, character range and a text preview.
 gets no prefix. Prefixes are only in the text sent to the model: they are not
 stored, counted as tokens or shown.
 
-The `nomic-naive-*` setups, which sent no prefixes, were replaced. Their runs can
-still be listed, compared and reset, but not queried or evaluated: ingest again
-with a `nomic-prefixed` setup.
-
 ## Question sets
 
 ```bash
@@ -184,8 +180,7 @@ limits the list to one run.
 just the start (four characters or more). It lists the chosen evaluations with
 their run, setup, questions file and date, then shows all scores side by side,
 per question group and overall. It warns when question files, corpora or limits
-(top-k, token budget) differ. A `-` means an evaluation has no value, for example one saved before that
-score existed. Resetting a run deletes its evaluations. Examples and how to read
+(top-k, token budget) differ. A `-` means an evaluation has no value for that score. Resetting a run deletes its evaluations. Examples and how to read
 a comparison: [Comparing evaluations](comparison.md).
 
 ## Runs
@@ -195,8 +190,7 @@ uv run raglab runs
 ```
 
 Lists every run: name, run ID, setup, source, status, start time and point count.
-Only `complete` runs can be searched. `unavailable` marks an old complete run
-whose points were overwritten before each run had its own collection.
+Only `complete` runs can be searched.
 
 ## Reset and status
 

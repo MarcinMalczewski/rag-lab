@@ -47,14 +47,21 @@ CREATE TABLE IF NOT EXISTS {schema}.runs (
     corpus_version TEXT,
     status TEXT NOT NULL DEFAULT 'running',
     started_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    finished_at TIMESTAMPTZ
+    finished_at TIMESTAMPTZ,
+    name TEXT,
+    source TEXT,
+    collection TEXT
 );
+-- A name is held by one run at a time; failed runs do not block it.
+CREATE UNIQUE INDEX IF NOT EXISTS runs_active_name
+    ON {schema}.runs (name) WHERE status <> 'failed';
 CREATE TABLE IF NOT EXISTS {schema}.evaluations (
     evaluation_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     run_id UUID NOT NULL REFERENCES {schema}.runs(run_id),
     questions_file TEXT NOT NULL,
     questions_checksum TEXT NOT NULL,
-    top_k INTEGER NOT NULL,
+    top_k INTEGER,
+    token_budget INTEGER,
     summary JSONB NOT NULL,
     details JSONB NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -65,22 +72,6 @@ CREATE TABLE IF NOT EXISTS {schema}.vector_refs (
     point_id TEXT NOT NULL,
     PRIMARY KEY (collection, point_id)
 );
-"""
-
-# Brings tables created by earlier versions up to date; safe to repeat.
-_MIGRATIONS = """
-ALTER TABLE {schema}.runs
-    ADD COLUMN IF NOT EXISTS name TEXT,
-    ADD COLUMN IF NOT EXISTS source TEXT,
-    ADD COLUMN IF NOT EXISTS collection TEXT;
-CREATE UNIQUE INDEX IF NOT EXISTS runs_active_name
-    ON {schema}.runs (name) WHERE status <> 'failed';
-ALTER TABLE {schema}.evaluations
-    ADD COLUMN IF NOT EXISTS token_budget INTEGER,
-    ALTER COLUMN top_k DROP NOT NULL;
-UPDATE {schema}.runs AS r SET collection = v.collection
-    FROM (SELECT DISTINCT run_id, collection FROM {schema}.vector_refs) AS v
-    WHERE r.run_id = v.run_id AND r.collection IS NULL;
 """
 
 _SELECT_RUNS = (
@@ -136,20 +127,6 @@ class Evaluation:
     token_budget: int | None = None
 
 
-def _definition(setup: Setup) -> dict[str, Any]:
-    """The stored form of a setup.
-
-    Empty prefixes are left out, so definitions saved before prefixes existed
-    still match; prefixes that are set are recorded.
-    """
-    definition = asdict(setup)
-    embedding = definition["embedding"]
-    for key in ("query_prefix", "document_prefix"):
-        if not embedding[key]:
-            del embedding[key]
-    return definition
-
-
 class ProvenanceStore:
     """Records which setups, runs, and Qdrant points exist."""
 
@@ -160,7 +137,6 @@ class ProvenanceStore:
             sql.SQL("CREATE SCHEMA IF NOT EXISTS {}").format(self._schema)
         )
         self._conn.execute(sql.SQL(_TABLES).format(schema=self._schema))
-        self._conn.execute(sql.SQL(_MIGRATIONS).format(schema=self._schema))
 
     def __enter__(self) -> Self:
         return self
@@ -176,7 +152,7 @@ class ProvenanceStore:
 
     def register_setup(self, setup: Setup) -> None:
         """Store a setup definition; reject a changed definition for the same ID."""
-        definition = _definition(setup)
+        definition = asdict(setup)
         self._conn.execute(
             self._q(
                 "INSERT INTO {schema}.setups (setup_id, definition) "

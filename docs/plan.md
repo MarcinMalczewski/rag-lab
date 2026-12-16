@@ -43,7 +43,8 @@
     It changes every nomic result, so it comes before any further measuring:
     1. [x] Prefixes on `EmbeddingProfile`, `embed_query`, and the `nomic-prefixed`
        profile.
-    2. [x] Stored setup definitions, and a clear error for old nomic runs.
+    2. [x] Stored setup definitions record the prefixes. Support for older data
+       was removed after the database was wiped.
     3. [x] Tests, docs and scripts.
     4. [x] Ingest and evaluate the sample with the `nomic-prefixed` setups.
 13. [ ] SQuAD template and question converter ([plan](squad-design.md)). It

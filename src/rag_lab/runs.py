@@ -60,21 +60,12 @@ def searchable_run(
             "only complete runs can be searched."
         )
     if run.collection is None:
-        raise ValueError(
-            f"Run {run.run_id} has no vectors left "
-            "(overwritten by a later ingest); ingest again."
-        )
+        raise ValueError(f"Run {run.run_id} has no vectors; ingest again.")
     return run
 
 
 def reset_run(run: Run, index: QdrantIndex, store: ProvenanceStore) -> None:
     """Permanently delete a run: its vectors, record and evaluations."""
-    own = run_collection(run.run_id)
-    index.delete_collection(own)
-    if run.collection is not None and run.collection != own:
-        # A collection shared by earlier runs: remove only this run's points.
-        index.delete_points(run.collection, run_id=run.run_id)
-        if index.exists(run.collection) and index.count(run.collection) == 0:
-            index.delete_collection(run.collection)
+    index.delete_collection(run_collection(run.run_id))
     # Last, so a Qdrant failure leaves the record and the reset can be repeated.
     store.delete_run(run.run_id)

@@ -36,21 +36,12 @@ def test_upsert_overwrites_and_count_filters_by_payload(qdrant_url: str) -> None
     assert index.count(name, setup_id="b") == 2
 
 
-def test_delete_points_by_filter_and_drop_collection(qdrant_url: str) -> None:
+def test_delete_collection_ignores_a_missing_one(qdrant_url: str) -> None:
     index = QdrantIndex(qdrant_url)
     name = unique_id("col")
     index.ensure_collection(name, 2)
-    ids = [
-        "00000000-0000-0000-0000-000000000001",
-        "00000000-0000-0000-0000-000000000002",
-    ]
-    index.upsert(name, ids, [[1, 0], [0, 1]], [{"run_id": "a"}, {"run_id": "b"}])
 
-    index.delete_points(name, run_id="a")
-
-    assert index.count(name) == 1
-    with pytest.raises(ValueError, match="without a filter"):
-        index.delete_points(name)
     index.delete_collection(name)
     index.delete_collection(name)  # missing is fine
+
     assert not index.exists(name)

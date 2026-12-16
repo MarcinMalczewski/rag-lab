@@ -48,24 +48,14 @@ uv run --extra hf raglab evaluations
 uv run --extra hf raglab compare --eval-ids <id> <id> <id> <id>   # the four 500-token ones
 ```
 
-Results on 2026-12-08, overall, at 500 tokens. The nomic rows were measured
-**without task prefixes**, with the setups since replaced; expect different
-numbers from the `nomic-prefixed` setups.
-
-| Setup | Coverage | Recall | nDCG |
-|---|---|---|---|
-| nomic-naive-100-0 | 0.88 | 0.95 | 0.74 |
-| nomic-naive-500-100 | 0.72 | 0.72 | 0.73 |
-| minilm-naive-100-0 | 0.93 | 0.95 | 0.86 |
-| minilm-naive-500-100 | 0.91 | 0.91 | 0.94 |
-
-The top 5 evaluation of `nomic-naive-100-0` gave recall 0.95 and 445 tokens.
-Results on 2026-12-16 with the `nomic-prefixed` setups, at 500 tokens:
+Results at 500 tokens, overall (nomic on 2026-12-16, MiniLM on 2026-12-08):
 
 | Setup | Coverage | Recall | nDCG |
 |---|---|---|---|
 | nomic-prefixed-naive-100-0 | 0.90 | 0.94 | 0.79 |
 | nomic-prefixed-naive-500-100 | 0.81 | 0.81 | 0.82 |
+| minilm-naive-100-0 | 0.93 | 0.95 | 0.86 |
+| minilm-naive-500-100 | 0.91 | 0.91 | 0.94 |
 
 The top 5 evaluation of `nomic-prefixed-naive-100-0` gave recall 0.94 and 445
 tokens. Different numbers after a change to chunking, embedding or scoring are

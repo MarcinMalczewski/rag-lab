@@ -49,10 +49,9 @@ and deleting a run's vectors means dropping its collection. The cost is
 per-collection overhead and duplicate vectors when the same data is ingested
 again.
 
-## Data changes
+## Data
 
-New columns on `rag.runs`: `name`, `source` and `collection`. Existing databases
-need a migration (`ALTER TABLE`), because tables are only created when missing.
+`rag.runs` holds `name`, `source` and `collection` for each run.
 
 ## Flows
 
@@ -62,18 +61,11 @@ need a migration (`ALTER TABLE`), because tables are only created when missing.
 - **Query and evaluate:** resolve one complete run, take its setup, corpus version
   and collection, search, and read passage text from PostgreSQL.
 
-## Existing data
-
-The migration records the shared collection on old runs, and search keeps
-filtering them by `run_id`. Runs whose points were overwritten cannot be restored
-and are shown as unavailable. Resetting an old run removes only its own points from
-the shared collection.
-
 ## Decisions
 
 - **`reset` deletes the run** with its vectors and evaluations, so a name never
   refers to two sets of results. It always asks for confirmation; there is no
   flag to skip it. Documents are kept. Resetting also frees the name of a run
   left `running` by a crash.
-- **Migration** runs automatically when the store is opened and is safe to
-  repeat.
+- **No migrations.** Tables are only created when missing. After a schema change
+  a development database is wiped and data is ingested again.
