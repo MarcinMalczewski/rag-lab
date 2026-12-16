@@ -1,6 +1,6 @@
 ---
 description: Python best practices and DRY—reuse before duplicating
-globs: "**/*.py"
+globs: **/*.py
 alwaysApply: false
 ---
 
@@ -11,13 +11,22 @@ alwaysApply: false
 - Prefer small, single-purpose functions and explicit names; keep modules focused.
 - Match existing patterns in the repo (imports, typing style, error handling, logging).
 - Use typed signatures and structured data (`TypedDict`, dataclasses, or Pydantic) consistently with the rest of the project.
-- Put configuration in settings/env; avoid hardcoding secrets or magic strings that already exist as constants elsewhere.
+- Put configuration in settings or environment variables.
+- Never hardcode secrets; load them from the environment or a secret store.
+- Reuse existing constants instead of repeating magic strings.
+- Prefer module-level functions to utility classes, dataclasses to hand-written data classes, and plain attributes to boilerplate getters/setters.
+- Catch specific exceptions and keep `try` blocks small; never use bare `except:`.
+- Use context managers for resources; avoid mutable default arguments.
+- Run the project's linter, type checker and tests after changes.
+- When you find a Java-style or non-Pythonic pattern, point it out in one sentence and explain why.
 
 ## Do not duplicate—reuse first
 
-- Before adding logic, search the codebase for similar behavior (same parsing, HTTP calls, path handling, CLI patterns, etc.).
-- Prefer extending an existing function or module over copying blocks; extract shared helpers when two call sites need the same steps.
-- If duplication is only avoidable with heavy abstraction, prefer one clear shared helper over two slightly divergent copies—then unify call sites.
+- Before adding logic, search the codebase for similar behavior (parsing, HTTP calls, path handling, CLI patterns, etc.).
+- Prefer extending an existing function or module over copying blocks.
+- Extract a shared helper when call sites share the same rule or intent and should change together, not merely because the code looks alike.
+- Prefer a little duplication over an abstraction that needs flags or special cases to serve its callers.
+- Ask before refactoring code outside the current task; mention the duplication instead.
 
 ## When touching tests
 
