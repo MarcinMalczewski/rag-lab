@@ -61,7 +61,12 @@ DOCUMENT = Document("a", " ".join(f"w{i}" for i in range(3000)))
 
 
 @pytest.fixture
-def store(postgres_settings: None) -> Iterator[ProvenanceStore]:
+def store(
+    postgres_settings: None, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[ProvenanceStore]:
+    # An own schema: these runs use a real setup, and must not be seen by tests
+    # that search that setup's newest run.
+    monkeypatch.setenv("PROVENANCE_SCHEMA", unique_id("budget").replace("-", "_"))
     settings = get_settings()
     with ProvenanceStore(settings.postgres_dsn, settings.provenance_schema) as store:
         yield store
