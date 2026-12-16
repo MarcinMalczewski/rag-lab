@@ -83,13 +83,14 @@ today.
 - **Good for** comparing embedding models and, later, hybrid search and
   reranking.
 - **Weak for** chunking: these are short abstracts and arguments.
-- **Not directly comparable with published figures** until nomic gets its
-  `search_query:` and `search_document:` prefixes.
+- **Nomic prefixes are applied** by the `nomic-prefixed` setups. Comparison with
+  published figures is still only approximate, because chunking and ranking
+  differ.
 - Where a query has many relevant documents (NFCorpus), recall@10 cannot reach 1.
 
 ## Decisions to confirm
 
 1. **Document-level scoring**, not whole-document spans (proposed: document-level).
 2. **SciFact and NFCorpus first**, ArguAna afterwards (proposed).
-3. **Nomic prefixes** before the first baseline, as a separate change (proposed:
-   yes, since adding them later changes every result).
+3. **Nomic prefixes:** done before the first baseline
+   ([embedding prefixes](embedding-prefixes.md)).

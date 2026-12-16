@@ -3,7 +3,7 @@
 The CLI works with a small set of setups and ingestion templates defined in
 code. A **setup** is an embedding profile plus a chunking profile (and the
 retrieval mode); a **template** converts one input format into normalized
-documents. The examples use the `nomic-naive-100-0` setup.
+documents. The examples use the `nomic-prefixed-naive-100-0` setup.
 
 Sections: [Setup](#setup) · [Discovering setups and templates](#discovering-setups-and-templates) ·
 [Corpus examples](#corpus-examples) · [Ingestion](#ingestion) · [Question sets](#question-sets) ·
@@ -15,7 +15,7 @@ Typical flow (copy and paste):
 ```bash
 uv sync
 ./start.sh
-uv run raglab ingest data/sample/documents.jsonl --template jsonl-documents --setup nomic-naive-100-0 --run-name sample-flow
+uv run raglab ingest data/sample/documents.jsonl --template jsonl-documents --setup nomic-prefixed-naive-100-0 --run-name sample-flow
 uv run raglab query "What is late chunking?" --run-name sample-flow
 uv run raglab evaluate --run-name sample-flow --questions data/sample/questions.jsonl
 ```
@@ -30,8 +30,11 @@ and the score ranges that pick them are set in `src/rag_lab/theme.py`.
 
 ```bash
 uv sync                # install dependencies (once)
-./start.sh             # start Qdrant and PostgreSQL; creates .env if missing
+./start.sh             # start Qdrant, PostgreSQL and Adminer; creates .env if missing
 ```
+
+Adminer, a web page for browsing the database, is at <http://localhost:8080> and
+logs in with the `POSTGRES_*` values from `.env`.
 
 - `nomic-*` setups embed through Ollama: pull the model once with
   `ollama pull nomic-embed-text` and set `OLLAMA_URL` in `.env` if Ollama is not
@@ -55,7 +58,7 @@ uv run raglab templates
 ```
 
 `setups` lists the valid values for `--setup`. A setup ID is an embedding
-profile plus a chunking profile (`nomic`/`minilm` + `naive-100-0`/`naive-500-100`),
+profile plus a chunking profile (`nomic-prefixed`/`minilm` + `naive-100-0`/`naive-500-100`),
 generated from the registries in `setups.py`. `late-chunking-v1` is reserved and
 not implemented. `templates` lists the valid values for `--template`:
 `jsonl-documents` and `parquet-documents`.
@@ -68,7 +71,7 @@ to each dataset, are in [Datasets](datasets.md).
 ## Ingestion
 
 ```bash
-uv run raglab ingest data/sample/documents.jsonl --template jsonl-documents --setup nomic-naive-100-0 --run-name sample-100
+uv run raglab ingest data/sample/documents.jsonl --template jsonl-documents --setup nomic-prefixed-naive-100-0 --run-name sample-100
 ```
 
 Needs: `./start.sh`, and the setup's embedding model (see [Setup](#setup)).
@@ -82,8 +85,8 @@ overwritten; documents of an identical source are stored once. `--run-name` is
 optional: lowercase letters, digits, `-` and `_`, unique among runs that have not
 failed. A run that fails or is interrupted is marked `failed` and
 its partial collection is dropped. Setups whose chunking is not implemented (`late-chunking-v1`)
-only store the documents. `--verbose` lists every loaded document. More templates (`msmarco-passages`, `squad-contexts`,
-`markdown-directory`) are planned.
+only store the documents. `--verbose` lists every loaded document. More templates (`squad-articles`, `markdown-directory`)
+are planned.
 
 `parquet-documents` reads one document per row from a parquet file. The columns
 are `_id`, `text`, and `title`. Other columns are ignored. A blank title is
@@ -104,8 +107,16 @@ Needs: a complete run (ingest first). Example questions for each dataset are in
 Choose the run with exactly one of `--run-id`, `--run-name`, or `--setup` (that
 setup's newest complete run). The setup, and so the embedding model, comes from
 the run. Prints the run used and the `--top-k` (default 5) best passages with
-score, document, character range and a text preview. Query prefixes
-(`search_query:`) are not applied yet.
+score, document, character range and a text preview.
+
+`nomic-embed-text` expects a task prefix, so the `nomic-prefixed` setups send
+`search_query: ` before a query and `search_document: ` before each chunk. MiniLM
+gets no prefix. Prefixes are only in the text sent to the model: they are not
+stored, counted as tokens or shown.
+
+The `nomic-naive-*` setups, which sent no prefixes, were replaced. Their runs can
+still be listed, compared and reset, but not queried or evaluated: ingest again
+with a `nomic-prefixed` setup.
 
 ## Question sets
 
@@ -163,8 +174,9 @@ uv run raglab compare --eval-ids <id> <id>
 ```
 
 `evaluations` lists saved evaluations (oldest first), one two-line row each:
-evaluation ID and run ID, run name and setup, questions file and date, then
-top-k, number of scored questions and all overall scores with retrieved tokens.
+evaluation ID and run ID, run name and setup, questions file and date, then the
+limit (top-k or token budget), number of scored questions and all overall scores
+with retrieved tokens.
 The table is wide; in a narrow terminal names wrap. `--run-id` or `--run-name`
 limits the list to one run.
 

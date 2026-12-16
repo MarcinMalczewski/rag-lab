@@ -55,6 +55,11 @@ each other. A query or evaluation works on one complete run, chosen by run ID,
 run name, or as a setup's newest complete run. The run records its setup, source
 and corpus checksum. See the [runs design](runs-design.md).
 
+A setup's embedding profile may add a task prefix to the text sent to the model
+(see [embedding prefixes](embedding-prefixes.md)). The provenance store also
+holds question sets imported with `ingest-questions`; search and evaluation do
+not use them yet.
+
 ## Components
 
 | Component | Role |

@@ -24,11 +24,15 @@ class Embedder(Protocol):
         *,
         on_progress: Callable[[int, int], None] | None = None,
     ) -> list[list[float]]:
-        """Return one vector per text, in order.
+        """Return one vector per document text, in order.
 
         When on_progress is set, call on_progress(done, total) after each
         successful batch. done is how many texts are finished.
         """
+        ...
+
+    def embed_query(self, text: str) -> list[float]:
+        """Return the vector of a search query."""
         ...
 
 
@@ -43,6 +47,8 @@ class OllamaEmbedder:
     max_retries: int = 2
     retry_delay_seconds: float = 0.5
     transport: httpx.BaseTransport | None = None
+    query_prefix: str = ""
+    document_prefix: str = ""
 
     def embed(
         self,
@@ -50,15 +56,28 @@ class OllamaEmbedder:
         *,
         on_progress: Callable[[int, int], None] | None = None,
     ) -> list[list[float]]:
-        """Return one vector per text, in order.
+        """Return one vector per document text, in order.
 
-        When on_progress is set, it is called as on_progress(done, total) after
-        each successful batch. A failed batch is not reported. An empty input
-        makes no requests.
+        Each text is sent with `document_prefix` in front. When on_progress is
+        set, it is called as on_progress(done, total) after each successful
+        batch. A failed batch is not reported. An empty input makes no requests.
 
         >>> OllamaEmbedder("http://localhost:11434", "m").embed([])
         []
         """
+        return self._embed_all(
+            [self.document_prefix + text for text in texts], on_progress
+        )
+
+    def embed_query(self, text: str) -> list[float]:
+        (vector,) = self._embed_all([self.query_prefix + text], None)
+        return vector
+
+    def _embed_all(
+        self,
+        texts: Sequence[str],
+        on_progress: Callable[[int, int], None] | None,
+    ) -> list[list[float]]:
         vectors: list[list[float]] = []
         total = len(texts)
         with httpx.Client(
@@ -117,6 +136,8 @@ class HuggingFaceEmbedder:
     batch_size: int = 32
     device: str = "cpu"
     trust_remote_code: bool = False
+    query_prefix: str = ""
+    document_prefix: str = ""
 
     def embed(
         self,
@@ -124,11 +145,24 @@ class HuggingFaceEmbedder:
         *,
         on_progress: Callable[[int, int], None] | None = None,
     ) -> list[list[float]]:
-        """Return one vector per text, in order.
+        """Return one vector per document text, in order.
 
-        When on_progress is set, it is called as on_progress(done, total) after
-        each successful batch.
+        Each text gets `document_prefix` in front. When on_progress is set, it is
+        called as on_progress(done, total) after each successful batch.
         """
+        return self._embed_all(
+            [self.document_prefix + text for text in texts], on_progress
+        )
+
+    def embed_query(self, text: str) -> list[float]:
+        (vector,) = self._embed_all([self.query_prefix + text], None)
+        return vector
+
+    def _embed_all(
+        self,
+        texts: Sequence[str],
+        on_progress: Callable[[int, int], None] | None,
+    ) -> list[list[float]]:
         try:
             import torch
             import torch.nn.functional as functional
@@ -171,6 +205,8 @@ def get_embedder(settings: Settings, profile: EmbeddingProfile) -> Embedder:
             batch_size=settings.embedding_batch_size,
             timeout_seconds=settings.model_request_timeout_seconds,
             max_retries=settings.model_max_retries,
+            query_prefix=profile.query_prefix,
+            document_prefix=profile.document_prefix,
         )
     if profile.provider == "huggingface":
         return HuggingFaceEmbedder(
@@ -178,5 +214,7 @@ def get_embedder(settings: Settings, profile: EmbeddingProfile) -> Embedder:
             batch_size=settings.embedding_batch_size,
             device=settings.embedding_device,
             trust_remote_code=settings.embedding_trust_remote_code,
+            query_prefix=profile.query_prefix,
+            document_prefix=profile.document_prefix,
         )
     raise ValueError(f"Unknown embedding provider '{profile.provider}'.")

@@ -8,8 +8,8 @@ def test_list_setups_is_stable() -> None:
         "late-chunking-v1",
         "minilm-naive-100-0",
         "minilm-naive-500-100",
-        "nomic-naive-100-0",
-        "nomic-naive-500-100",
+        "nomic-prefixed-naive-100-0",
+        "nomic-prefixed-naive-500-100",
     ]
 
 

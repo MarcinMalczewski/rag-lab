@@ -68,7 +68,7 @@ def store(postgres_settings: None) -> Iterator[ProvenanceStore]:
 
 
 def indexed(store: ProvenanceStore, index: QdrantIndex) -> Run:
-    setup = get_setup("nomic-naive-100-0")
+    setup = get_setup("nomic-prefixed-naive-100-0")
     store.register_setup(setup)
     corpus = unique_id("corpus")
     run_id = store.start_run(setup.id, "t", corpus)

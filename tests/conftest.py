@@ -74,3 +74,6 @@ class FakeEmbedder:
         if on_progress is not None:
             on_progress(len(texts), len(texts))
         return vectors
+
+    def embed_query(self, text: str) -> list[float]:
+        return self.embed([text])[0]

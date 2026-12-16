@@ -136,6 +136,20 @@ class Evaluation:
     token_budget: int | None = None
 
 
+def _definition(setup: Setup) -> dict[str, Any]:
+    """The stored form of a setup.
+
+    Empty prefixes are left out, so definitions saved before prefixes existed
+    still match; prefixes that are set are recorded.
+    """
+    definition = asdict(setup)
+    embedding = definition["embedding"]
+    for key in ("query_prefix", "document_prefix"):
+        if not embedding[key]:
+            del embedding[key]
+    return definition
+
+
 class ProvenanceStore:
     """Records which setups, runs, and Qdrant points exist."""
 
@@ -162,7 +176,7 @@ class ProvenanceStore:
 
     def register_setup(self, setup: Setup) -> None:
         """Store a setup definition; reject a changed definition for the same ID."""
-        definition = asdict(setup)
+        definition = _definition(setup)
         self._conn.execute(
             self._q(
                 "INSERT INTO {schema}.setups (setup_id, definition) "

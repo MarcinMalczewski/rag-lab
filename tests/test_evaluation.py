@@ -206,7 +206,9 @@ def store(postgres_settings: None) -> Iterator[ProvenanceStore]:
 def indexed(
     store: ProvenanceStore, qdrant_url: str
 ) -> tuple[Setup, QdrantIndex, ProvenanceStore, str]:
-    setup = dataclasses.replace(get_setup("nomic-naive-100-0"), id=unique_id("setup"))
+    setup = dataclasses.replace(
+        get_setup("nomic-prefixed-naive-100-0"), id=unique_id("setup")
+    )
     index = QdrantIndex(qdrant_url)
     corpus = unique_id("corpus")
     store.register_setup(setup)
@@ -271,7 +273,9 @@ def test_labels_that_do_not_match_the_corpus_are_rejected(
 def test_setup_without_complete_run_is_rejected(
     store: ProvenanceStore, qdrant_url: str
 ) -> None:
-    setup = dataclasses.replace(get_setup("nomic-naive-100-0"), id=unique_id("s"))
+    setup = dataclasses.replace(
+        get_setup("nomic-prefixed-naive-100-0"), id=unique_id("s")
+    )
     store.register_setup(setup)
 
     with pytest.raises(ValueError, match="no complete run"):

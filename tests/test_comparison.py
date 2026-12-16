@@ -44,7 +44,9 @@ def saved(
     top_k: int = 5,
     summary: dict[str, Any] | None = None,
 ) -> str:
-    setup = dataclasses.replace(get_setup("nomic-naive-100-0"), id=unique_id("s"))
+    setup = dataclasses.replace(
+        get_setup("nomic-prefixed-naive-100-0"), id=unique_id("s")
+    )
     store.register_setup(setup)
     run_id = store.start_run(setup.id, "t", corpus, name=name)
     return store.save_evaluation(

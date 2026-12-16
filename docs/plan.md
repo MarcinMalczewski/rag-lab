@@ -41,11 +41,11 @@
     confirmation.
 12. Apply model-specific embedding prefixes ([plan](embedding-prefixes.md)).
     It changes every nomic result, so it comes before any further measuring:
-    1. [ ] Prefixes on `EmbeddingProfile`, `embed_query`, and the `nomic-v2`
+    1. [x] Prefixes on `EmbeddingProfile`, `embed_query`, and the `nomic-prefixed`
        profile.
-    2. [ ] Stored setup definitions, and a clear error for old nomic runs.
-    3. [ ] Tests, docs and scripts.
-    4. [ ] Ingest and evaluate the sample with the `nomic-v2` setups.
+    2. [x] Stored setup definitions, and a clear error for old nomic runs.
+    3. [x] Tests, docs and scripts.
+    4. [x] Ingest and evaluate the sample with the `nomic-prefixed` setups.
 13. [ ] SQuAD template and question converter ([plan](squad-design.md)). It
     provides longer documents and many more labelled questions.
 14. Compare chunking profiles and record experiment results

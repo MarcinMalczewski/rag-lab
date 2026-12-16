@@ -34,7 +34,9 @@ def index(qdrant_url: str) -> QdrantIndex:
 
 
 def new_setup() -> Setup:
-    return dataclasses.replace(get_setup("nomic-naive-100-0"), id=unique_id("setup"))
+    return dataclasses.replace(
+        get_setup("nomic-prefixed-naive-100-0"), id=unique_id("setup")
+    )
 
 
 def ingest(

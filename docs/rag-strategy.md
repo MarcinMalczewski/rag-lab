@@ -77,8 +77,8 @@ a stable setup ID and an immutable stored definition. At minimum, record:
 | Generation | optional LLM/context-packing/prompt version, kept separate from retrieval metrics |
 | Evaluation | query/relevance-set version, metrics, timestamps, code revision, status |
 
-Example setup IDs: `nomic-naive-500-100-dense`,
-`nomic-naive-500-100-hybrid-bm25`, or `model-x-late-chunking-dense`. IDs are
+Example setup IDs: `nomic-prefixed-naive-500-100-dense`,
+`nomic-prefixed-naive-500-100-hybrid-bm25`, or `model-x-late-chunking-dense`. IDs are
 for people; the full immutable configuration is the source of truth.
 
 ## Managing experiments in Qdrant

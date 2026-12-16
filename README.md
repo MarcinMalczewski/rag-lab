@@ -21,7 +21,7 @@ You need [uv](https://docs.astral.sh/uv/), Docker, and
 ```bash
 uv sync
 ./start.sh        # Qdrant, PostgreSQL and Adminer; creates .env if missing
-uv run raglab ingest data/sample/documents.jsonl --template jsonl-documents --setup nomic-naive-100-0 --run-name quickstart
+uv run raglab ingest data/sample/documents.jsonl --template jsonl-documents --setup nomic-prefixed-naive-100-0 --run-name quickstart
 uv run raglab query "What is late chunking?" --run-name quickstart
 uv run raglab evaluate --run-name quickstart --questions data/sample/questions.jsonl
 ```
@@ -52,8 +52,8 @@ Design (strategy documents describe proposed direction and may change):
   direction.
 - [Runs design](docs/runs-design.md) — runs as the context for search and
   evaluation.
-- [Embedding prefixes plan](docs/embedding-prefixes.md) — proposed: the task
-  prefixes nomic expects.
+- [Embedding prefixes plan](docs/embedding-prefixes.md) — the task prefixes
+  nomic expects.
 - [BeIR evaluation plan](docs/beir-evaluation-design.md) — proposed: evaluate
   the public BeIR datasets.
 - [SQuAD plan](docs/squad-design.md) — proposed template and question converter.

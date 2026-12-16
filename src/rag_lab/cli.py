@@ -51,7 +51,11 @@ def _chunk_all(documents: list[Document], setup: Setup) -> dict[str, list[Chunk]
 
 
 def _ingest(args: argparse.Namespace) -> int:
-    setup = get_setup(args.setup)
+    try:
+        setup = get_setup(args.setup)
+    except ValueError as error:
+        output.error(f"Ingest failed: {error}")
+        return 1
     template = get_template(args.template)
     settings = get_settings()
     output.ingest_header(setup, template.id, args.source)
@@ -286,14 +290,14 @@ def _select_run(args: argparse.Namespace, store: ProvenanceStore) -> Run:
 
 
 def _query(args: argparse.Namespace) -> int:
-    if args.setup is not None:
-        get_setup(args.setup)
     settings = get_settings()
     output.query_header(args.query, args.top_k)
     try:
         with ProvenanceStore(
             settings.postgres_dsn, settings.provenance_schema
         ) as store:
+            if args.setup is not None:
+                get_setup(args.setup)
             run = _select_run(args, store)
             embedder = get_embedder(settings, get_setup(run.setup_id).embedding)
             index = QdrantIndex(settings.qdrant_url, settings.qdrant_api_key)
@@ -312,8 +316,6 @@ def _query(args: argparse.Namespace) -> int:
 
 
 def _evaluate(args: argparse.Namespace) -> int:
-    if args.setup is not None:
-        get_setup(args.setup)
     path = Path(args.questions)
     questions = load_questions(path)
     settings = get_settings()
@@ -324,6 +326,8 @@ def _evaluate(args: argparse.Namespace) -> int:
         with ProvenanceStore(
             settings.postgres_dsn, settings.provenance_schema
         ) as store:
+            if args.setup is not None:
+                get_setup(args.setup)
             run = _select_run(args, store)
             setup = get_setup(run.setup_id)
             index = QdrantIndex(settings.qdrant_url, settings.qdrant_api_key)

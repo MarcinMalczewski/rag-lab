@@ -49,7 +49,7 @@ def search_run(
     The embedder must belong to the run's setup.
     """
     collection, corpus_version = _searchable(run)
-    (vector,) = embedder.embed([query])
+    vector = embedder.embed_query(query)
     passages = _passages(vector, run.run_id, collection, corpus_version, index, store)
     return SearchResult(run.run_id, corpus_version, collection, passages(top_k))
 
@@ -64,7 +64,7 @@ def search_run_within(
 ) -> SearchResult:
     """Like `search_run`, but return as much ranked text as fits the budget."""
     collection, corpus_version = _searchable(run)
-    (vector,) = embedder.embed([query])
+    vector = embedder.embed_query(query)
     passages = _passages(vector, run.run_id, collection, corpus_version, index, store)
     limit = 20
     while True:

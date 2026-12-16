@@ -60,3 +60,20 @@ def test_get_embedder_builds_huggingface_provider() -> None:
     assert get_embedder(settings, profile) == HuggingFaceEmbedder(
         "org/model", settings.embedding_batch_size, "cpu", False
     )
+
+
+def test_prefixes_are_added_to_documents_and_queries(model_dir: str) -> None:
+    plain = HuggingFaceEmbedder(model_dir)
+    prefixed = HuggingFaceEmbedder(
+        model_dir, query_prefix="late ", document_prefix="world "
+    )
+
+    assert prefixed.embed(["hello"])[0] == pytest.approx(
+        plain.embed(["world hello"])[0], abs=1e-6
+    )
+    assert prefixed.embed_query("hello") == pytest.approx(
+        plain.embed(["late hello"])[0], abs=1e-6
+    )
+    assert plain.embed_query("hello") == pytest.approx(
+        plain.embed(["hello"])[0], abs=1e-6
+    )

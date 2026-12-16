@@ -101,7 +101,14 @@ def test_wrong_vector_count_is_rejected() -> None:
 
 def test_get_embedder_uses_profile_and_settings() -> None:
     settings = Settings(_env_file=None)  # type: ignore[call-arg]
-    profile = EmbeddingProfile("nomic", "ollama", "nomic-embed-text", 768)
+    profile = EmbeddingProfile(
+        "n",
+        "ollama",
+        "nomic-embed-text",
+        768,
+        query_prefix="search_query: ",
+        document_prefix="search_document: ",
+    )
 
     assert get_embedder(settings, profile) == OllamaEmbedder(
         settings.ollama_url,
@@ -109,6 +116,8 @@ def test_get_embedder_uses_profile_and_settings() -> None:
         settings.embedding_batch_size,
         settings.model_request_timeout_seconds,
         settings.model_max_retries,
+        query_prefix="search_query: ",
+        document_prefix="search_document: ",
     )
 
 
@@ -117,3 +126,31 @@ def test_get_embedder_rejects_unknown_provider() -> None:
 
     with pytest.raises(ValueError, match="Unknown embedding provider 'x'"):
         get_embedder(settings, EmbeddingProfile("p", "x", "m", None))
+
+
+@pytest.mark.parametrize(
+    ("query_prefix", "document_prefix"), [("Q: ", "D: "), ("", "")]
+)
+def test_ollama_prefixes_documents_and_queries(
+    query_prefix: str, document_prefix: str
+) -> None:
+    sent: list[list[str]] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        texts = json.loads(request.content)["input"]
+        sent.append(texts)
+        return httpx.Response(200, json={"embeddings": [[1.0] for _ in texts]})
+
+    client = OllamaEmbedder(
+        "http://ollama.test",
+        "m",
+        batch_size=2,
+        transport=httpx.MockTransport(handle),
+        query_prefix=query_prefix,
+        document_prefix=document_prefix,
+    )
+
+    assert client.embed(["a", "b", "c"]) == [[1.0]] * 3
+    assert client.embed_query("q") == [1.0]
+    d, q = document_prefix, query_prefix
+    assert sent == [[f"{d}a", f"{d}b"], [f"{d}c"], [f"{q}q"]]

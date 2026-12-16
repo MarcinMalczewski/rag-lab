@@ -25,7 +25,9 @@ def store(postgres_settings: None) -> Iterator[ProvenanceStore]:
 
 
 def new_setup(store: ProvenanceStore) -> Setup:
-    setup = dataclasses.replace(get_setup("nomic-naive-100-0"), id=unique_id("setup"))
+    setup = dataclasses.replace(
+        get_setup("nomic-prefixed-naive-100-0"), id=unique_id("setup")
+    )
     store.register_setup(setup)
     return setup
 
@@ -212,7 +214,7 @@ def test_cli_run_lifecycle(
         "--template",
         "jsonl-documents",
         "--setup",
-        "nomic-naive-100-0",
+        "nomic-prefixed-naive-100-0",
         "--run-name",
         name,
     ]
@@ -270,7 +272,7 @@ def test_invalid_name_creates_no_run(
             "--template",
             "jsonl-documents",
             "--setup",
-            "nomic-naive-100-0",
+            "nomic-prefixed-naive-100-0",
             "--run-name",
             "Bad Name",
         ]
@@ -294,7 +296,7 @@ def test_failed_load_marks_the_run_failed(
             "--template",
             "jsonl-documents",
             "--setup",
-            "nomic-naive-100-0",
+            "nomic-prefixed-naive-100-0",
             "--run-name",
             name,
         ]
@@ -311,7 +313,7 @@ def test_failed_load_marks_the_run_failed(
         ["query", "q"],
         ["query", "q", "--setup", "s", "--run-id", "i"],
         ["evaluate", "--questions", "q", "--run-id", "i", "--run-name", "n"],
-        ["reset", "--setup", "nomic-naive-100-0"],
+        ["reset", "--setup", "nomic-prefixed-naive-100-0"],
         ["reset", "--run-id", "i", "--yes"],
         ["reset", "--all", "--run-id", "i"],
     ],

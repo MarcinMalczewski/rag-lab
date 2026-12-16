@@ -25,8 +25,9 @@ itself is described in [CLI](cli.md#evaluation).
 
 ## Reading the scores
 
-All scores use the top k results (`--top-k`, default 5). Per-group and overall
-values are averages over the answerable questions.
+All scores are computed on the retrieved chunks: the top k (`--top-k`, default
+5), or as much ranked text as fits `--token-budget`. Per-group and overall values
+are averages over the answerable questions.
 
 | Score | Range | What it tells you |
 |---|---|---|

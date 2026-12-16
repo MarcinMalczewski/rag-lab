@@ -30,7 +30,7 @@ say nothing about chunk size. **One article becomes one document.**
 ## Template `squad-articles`
 
 ```bash
-uv run raglab ingest <validation parquet URL> --template squad-articles --setup nomic-naive-100-0 --run-name squad-100
+uv run raglab ingest <validation parquet URL> --template squad-articles --setup nomic-prefixed-naive-100-0 --run-name squad-100
 ```
 
 - One document per `title`: its unique paragraphs in order of first appearance,

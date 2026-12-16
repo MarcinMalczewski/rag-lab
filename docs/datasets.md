@@ -28,7 +28,7 @@ positions) and [questions.md](../data/sample/questions.md), which explains each
 question.
 
 ```bash
-uv run raglab ingest data/sample/documents.jsonl --template jsonl-documents --setup nomic-naive-100-0 --run-name sample
+uv run raglab ingest data/sample/documents.jsonl --template jsonl-documents --setup nomic-prefixed-naive-100-0 --run-name sample
 uv run raglab query "What is late chunking?" --run-name sample
 uv run raglab evaluate --run-name sample --questions data/sample/questions.jsonl
 uv run raglab ingest-questions data/sample/questions.jsonl --template jsonl-questions
@@ -44,7 +44,7 @@ To compare setups on it, see [comparing evaluations](comparison.md).
 ```bash
 uv run raglab ingest \
   https://huggingface.co/datasets/BeIR/nfcorpus/resolve/main/corpus/corpus-00000-of-00001.parquet \
-  --template parquet-documents --setup nomic-naive-100-0 --run-name nfcorpus
+  --template parquet-documents --setup nomic-prefixed-naive-100-0 --run-name nfcorpus
 uv run raglab query "Does drinking coffee affect health?" --run-name nfcorpus
 uv run raglab ingest-questions \
   https://huggingface.co/datasets/BeIR/nfcorpus/resolve/main/queries/queries-00000-of-00001.parquet \
@@ -59,7 +59,7 @@ uv run raglab ingest-questions \
 ```bash
 uv run raglab ingest \
   https://huggingface.co/datasets/BeIR/scifact/resolve/main/corpus/corpus-00000-of-00001.parquet \
-  --template parquet-documents --setup nomic-naive-100-0 --run-name scifact
+  --template parquet-documents --setup nomic-prefixed-naive-100-0 --run-name scifact
 uv run raglab query "How does obesity lead to insulin resistance?" --run-name scifact
 uv run raglab ingest-questions \
   https://huggingface.co/datasets/BeIR/scifact/resolve/main/queries/queries-00000-of-00001.parquet \
@@ -74,7 +74,7 @@ uv run raglab ingest-questions \
 ```bash
 uv run raglab ingest \
   https://huggingface.co/datasets/BeIR/arguana/resolve/main/corpus/corpus-00000-of-00001.parquet \
-  --template parquet-documents --setup nomic-naive-100-0 --run-name arguana
+  --template parquet-documents --setup nomic-prefixed-naive-100-0 --run-name arguana
 uv run raglab query "Does becoming a vegetarian help the environment?" --run-name arguana
 uv run raglab ingest-questions \
   https://huggingface.co/datasets/BeIR/arguana/resolve/main/queries/queries-00000-of-00001.parquet \
