@@ -52,6 +52,8 @@ Design (strategy documents describe proposed direction and may change):
   direction.
 - [Runs design](docs/runs-design.md) — runs as the context for search and
   evaluation.
+- [Embedding prefixes plan](docs/embedding-prefixes.md) — proposed: the task
+  prefixes nomic expects.
 - [BeIR evaluation plan](docs/beir-evaluation-design.md) — proposed: evaluate
   the public BeIR datasets.
 - [SQuAD plan](docs/squad-design.md) — proposed template and question converter.

@@ -7,8 +7,8 @@
    1. [x] Template registry and normalized `Document` model.
    2. [x] `jsonl-documents` template (manual data, `data/sample/`).
    3. [x] `parquet-documents` template (local parquet or `http`/`https` URL; columns `_id`, `text`, `title`).
-   4. [ ] MS MARCO template.
-   5. [ ] SQuAD template and question converter ([plan](squad-design.md)).
+   4. MS MARCO template: dropped. `parquet-documents` reads the BeIR version, and
+      step 15 covers evaluating BeIR sets.
 4. Add normalized document storage and deterministic chunk identities:
    1. [x] Store normalized documents in PostgreSQL, keyed by corpus version
       (source checksum).
@@ -35,16 +35,26 @@
    2. [x] One Qdrant collection per run.
    3. [x] `--run-id` and `--run-name` for `query` and `evaluate`.
    4. [x] `raglab reset` for one run.
-10. Compare chunking profiles and record experiment results
-    ([comparing evaluations](comparison.md)):
-    1. [ ] Larger corpus with longer documents and more labelled questions.
-    2. [x] Answer coverage score.
-    3. [x] Context budget (`--token-budget`), cutting the last chunk to fit.
-    4. [ ] Record the comparison results.
-11. Add hybrid retrieval, reranking, and late chunking as separate experiments.
-12. [x] Store question sets with `ingest-questions` (JSONL or parquet, local path
+10. [x] Store question sets with `ingest-questions` (JSONL or parquet, local path
     or URL). Expected answers are a later task.
-13. [x] `raglab delete-question-set` deletes one set and its questions after
+11. [x] `raglab delete-question-set` deletes one set and its questions after
     confirmation.
-14. [ ] Evaluate the BeIR datasets with document-level labels
-    ([plan](beir-evaluation-design.md)).
+12. Apply model-specific embedding prefixes ([plan](embedding-prefixes.md)).
+    It changes every nomic result, so it comes before any further measuring:
+    1. [ ] Prefixes on `EmbeddingProfile`, `embed_query`, and the `nomic-v2`
+       profile.
+    2. [ ] Stored setup definitions, and a clear error for old nomic runs.
+    3. [ ] Tests, docs and scripts.
+    4. [ ] Ingest and evaluate the sample with the `nomic-v2` setups.
+13. [ ] SQuAD template and question converter ([plan](squad-design.md)). It
+    provides longer documents and many more labelled questions.
+14. Compare chunking profiles and record experiment results
+    ([comparing evaluations](comparison.md)):
+    1. [x] Answer coverage score.
+    2. [x] Context budget (`--token-budget`), cutting the last chunk to fit.
+    3. [ ] Larger corpus with longer documents and more labelled questions
+       (from step 13).
+    4. [ ] Record the comparison results.
+15. [ ] Evaluate the BeIR datasets with document-level labels, to compare
+    embedding models ([plan](beir-evaluation-design.md)).
+16. Add hybrid retrieval, reranking, and late chunking as separate experiments.

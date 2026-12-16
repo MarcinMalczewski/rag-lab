@@ -1,7 +1,7 @@
 # Plan: SQuAD template and question converter
 
-Status: proposed, not implemented. Covers SQuAD in step 3 of the
-[implementation plan](plan.md) and gives step 10 a larger corpus.
+Status: proposed, not implemented. Step 13 of the
+[implementation plan](plan.md); it gives step 14 a larger corpus.
 
 ## Goal
 
