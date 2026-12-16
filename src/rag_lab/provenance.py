@@ -4,6 +4,7 @@ import re
 import uuid
 from dataclasses import asdict, dataclass
 from datetime import datetime
+from enum import StrEnum
 from typing import Any, Self
 
 import psycopg
@@ -13,6 +14,16 @@ from psycopg.types.json import Jsonb
 from rag_lab.documents import Document
 from rag_lab.questions import QuestionSet, StoredQuestion, question_set_checksum
 from rag_lab.setups import Setup
+
+
+class RunStatus(StrEnum):
+    """Where a run is in its life."""
+
+    RUNNING = "running"
+    DOCUMENTS_STORED = "documents_stored"
+    COMPLETE = "complete"
+    FAILED = "failed"
+
 
 _TABLES = """
 CREATE TABLE IF NOT EXISTS {schema}.setups (
@@ -45,7 +56,7 @@ CREATE TABLE IF NOT EXISTS {schema}.runs (
     setup_id TEXT NOT NULL REFERENCES {schema}.setups(setup_id),
     template_id TEXT NOT NULL,
     corpus_version TEXT,
-    status TEXT NOT NULL DEFAULT 'running',
+    status TEXT NOT NULL DEFAULT {running},
     started_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     finished_at TIMESTAMPTZ,
     name TEXT,
@@ -54,7 +65,7 @@ CREATE TABLE IF NOT EXISTS {schema}.runs (
 );
 -- A name is held by one run at a time; failed runs do not block it.
 CREATE UNIQUE INDEX IF NOT EXISTS runs_active_name
-    ON {schema}.runs (name) WHERE status <> 'failed';
+    ON {schema}.runs (name) WHERE status <> {failed};
 CREATE TABLE IF NOT EXISTS {schema}.evaluations (
     evaluation_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     run_id UUID NOT NULL REFERENCES {schema}.runs(run_id),
@@ -136,7 +147,13 @@ class ProvenanceStore:
         self._conn.execute(
             sql.SQL("CREATE SCHEMA IF NOT EXISTS {}").format(self._schema)
         )
-        self._conn.execute(sql.SQL(_TABLES).format(schema=self._schema))
+        self._conn.execute(
+            sql.SQL(_TABLES).format(
+                schema=self._schema,
+                running=sql.Literal(RunStatus.RUNNING.value),
+                failed=sql.Literal(RunStatus.FAILED.value),
+            )
+        )
 
     def __enter__(self) -> Self:
         return self
@@ -346,7 +363,7 @@ class ProvenanceStore:
             (corpus_version, run_id),
         )
 
-    def finish_run(self, run_id: str, status: str = "complete") -> None:
+    def finish_run(self, run_id: str, status: str = RunStatus.COMPLETE) -> None:
         self._conn.execute(
             self._q(
                 "UPDATE {schema}.runs SET status = %s, finished_at = now() "
@@ -376,15 +393,17 @@ class ProvenanceStore:
 
     def get_run_by_name(self, name: str) -> Run | None:
         """Return the run holding a name: the one that has not failed."""
-        runs = self._runs("WHERE r.name = %s AND r.status <> 'failed'", (name,))
+        runs = self._runs(
+            "WHERE r.name = %s AND r.status <> %s", (name, RunStatus.FAILED)
+        )
         return runs[0] if runs else None
 
     def latest_complete_run(self, setup_id: str) -> Run | None:
         """Return the newest complete run of a setup that still has vectors."""
         runs = self._runs(
-            "WHERE r.setup_id = %s AND r.status = 'complete' "
+            "WHERE r.setup_id = %s AND r.status = %s "
             "AND r.collection IS NOT NULL ORDER BY r.finished_at DESC LIMIT 1",
-            (setup_id,),
+            (setup_id, RunStatus.COMPLETE),
         )
         return runs[0] if runs else None
 

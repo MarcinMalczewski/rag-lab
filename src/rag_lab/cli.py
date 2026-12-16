@@ -3,6 +3,7 @@
 import argparse
 from collections.abc import Callable, Sequence
 from pathlib import Path
+from typing import TypeAlias
 
 import psycopg
 
@@ -14,7 +15,7 @@ from rag_lab.documents import Document
 from rag_lab.embeddings import EmbeddingError, get_embedder
 from rag_lab.evaluation import evaluate_run, load_questions, result_details
 from rag_lab.indexing import index_chunks
-from rag_lab.provenance import ProvenanceStore, Run
+from rag_lab.provenance import ProvenanceStore, Run, RunStatus
 from rag_lab.questions import (
     get_question_template,
     question_set_checksum,
@@ -50,12 +51,29 @@ def _chunk_all(documents: list[Document], setup: Setup) -> dict[str, list[Chunk]
     return {d.document_id: chunk_document(d, setup) for d in documents}
 
 
+def _open_store(settings: Settings) -> ProvenanceStore:
+    return ProvenanceStore(settings.postgres_dsn, settings.provenance_schema)
+
+
+def _open_index(settings: Settings) -> QdrantIndex:
+    return QdrantIndex(settings.qdrant_url, settings.qdrant_api_key)
+
+
+def _resolve(source: str, settings: Settings) -> Path:
+    """Return a local file for a source, saying so when it was cached."""
+    local = resolve_source(
+        source,
+        max_age_days=settings.cache_max_age_days,
+        max_retries=settings.model_max_retries,
+        timeout_seconds=settings.model_request_timeout_seconds,
+    )
+    if local != Path(source):
+        output.success(f"Cached: {local}")
+    return local
+
+
 def _ingest(args: argparse.Namespace) -> int:
-    try:
-        setup = get_setup(args.setup)
-    except ValueError as error:
-        output.error(f"Ingest failed: {error}")
-        return 1
+    setup = get_setup(args.setup)
     template = get_template(args.template)
     settings = get_settings()
     output.ingest_header(setup, template.id, args.source)
@@ -63,75 +81,49 @@ def _ingest(args: argparse.Namespace) -> int:
         f"Connecting to PostgreSQL {settings.postgres_host}:{settings.postgres_port}"
         f"/{settings.postgres_db} (schema {settings.provenance_schema})..."
     )
-    try:
-        if args.run_name is not None:
-            validate_run_name(args.run_name)
-        with ProvenanceStore(
-            settings.postgres_dsn, settings.provenance_schema
-        ) as store:
-            store.register_setup(setup)
-            output.success(f"Registered setup {setup.id}")
-            run_id = store.start_run(
-                setup.id, template.id, name=args.run_name, source=args.source
-            )
-            output.success(f"Started run {run_id}")
-            try:
-                status = _fill_run(args, setup, template, run_id, store, settings)
-            except (Exception, KeyboardInterrupt) as error:
-                _abort_run(run_id, store, settings)
-                reason = str(error) or type(error).__name__
-                output.error(f"Ingest failed, run marked failed: {reason}")
-                return 1
-            store.finish_run(run_id, status)
-            output.success(f"Run finished with status {status}.")
-            output.info(f"run_id: {run_id}")
-    except psycopg.OperationalError as error:
-        output.error(f"Cannot reach PostgreSQL (is ./start.sh running?): {error}")
-        return 1
-    except ValueError as error:
-        output.error(f"Ingest failed: {error}")
-        return 1
+    if args.run_name is not None:
+        validate_run_name(args.run_name)
+    with _open_store(settings) as store:
+        store.register_setup(setup)
+        output.success(f"Registered setup {setup.id}")
+        run_id = store.start_run(
+            setup.id, template.id, name=args.run_name, source=args.source
+        )
+        output.success(f"Started run {run_id}")
+        try:
+            status = _fill_run(args, setup, template, run_id, store, settings)
+        except (Exception, KeyboardInterrupt) as error:
+            _abort_run(run_id, store, settings)
+            reason = str(error) or type(error).__name__
+            output.error(f"Ingest failed, run marked failed: {reason}")
+            return 1
+        store.finish_run(run_id, status)
+        output.success(f"Run finished with status {status}.")
+        output.info(f"run_id: {run_id}")
     return 0
 
 
 def _ingest_questions(args: argparse.Namespace) -> int:
     """Store a question set from a local file or an http(s) URL.
 
-    Returns 0 after the set is saved. Returns 1 when the template, the file,
-    the download, or PostgreSQL fails. Does not start a run.
+    Does not start a run. Failures are reported by `main`.
     """
     settings = get_settings()
     output.info(f"Source: {args.source}")
-    try:
-        template = get_question_template(args.template)
-        source = resolve_source(
-            args.source,
-            max_age_days=settings.cache_max_age_days,
-            max_retries=settings.model_max_retries,
-            timeout_seconds=settings.model_request_timeout_seconds,
+    template = get_question_template(args.template)
+    source = _resolve(args.source, settings)
+    questions = template.load(source)
+    version = source_checksum(source)
+    with _open_store(settings) as store:
+        existing = store.count_questions(version)
+        store.save_question_set(
+            version, args.source, question_set_name(args.source), questions
         )
-        if source != Path(args.source):
-            output.success(f"Cached: {source}")
-        questions = template.load(source)
-        version = source_checksum(source)
-        with ProvenanceStore(
-            settings.postgres_dsn, settings.provenance_schema
-        ) as store:
-            existing = store.count_questions(version)
-            store.save_question_set(
-                version, args.source, question_set_name(args.source), questions
-            )
-        output.success(f"Question set (source checksum): {version[:12]}")
-        new = len(questions) - existing
-        output.success(
-            f"Stored {len(questions)} questions ({new} new, {existing} already stored)"
-        )
-    except psycopg.OperationalError as error:
-        output.error(f"Cannot reach PostgreSQL (is ./start.sh running?): {error}")
-        return 1
-    except ValueError as error:
-        output.error(f"Question import failed: {error}")
-        return 1
+    output.success(f"Question set (source checksum): {version[:12]}")
+    new = len(questions) - existing
+    output.success(
+        f"Stored {len(questions)} questions ({new} new, {existing} already stored)"
+    )
     return 0
 
 
@@ -139,38 +131,22 @@ def _delete_question_set(args: argparse.Namespace) -> int:
     """Delete one question set and its questions after a yes answer.
 
     The checksum is the 12 characters ``ingest-questions`` prints, or any
-    longer prefix of that sha. Returns 0 after the delete. Returns 1 when
-    the answer is not yes, the checksum is not 12 or more hex characters,
-    no set matches, or more than one set matches.
+    longer prefix of that sha. Returns 1 when the answer is not yes.
     """
-    try:
-        checksum = question_set_checksum(args.checksum)
-    except ValueError as error:
-        output.error(f"Delete failed: {error}")
-        return 1
-    settings = get_settings()
-    try:
-        with ProvenanceStore(
-            settings.postgres_dsn, settings.provenance_schema
-        ) as store:
-            question_set = store.find_question_set(checksum)
-            count = store.count_questions(question_set.sha)
-            output.info(f"Question set {question_set.sha[:12]}")
-            output.info(f"name: {question_set.name or '-'}")
-            output.info(f"link: {question_set.link}")
-            output.info(f"questions: {count}")
-            if not _confirmed(
-                f"Permanently delete this question set and its {count} questions?"
-            ):
-                output.warning("Delete cancelled.")
-                return 1
-            store.delete_question_set(question_set.sha)
-    except psycopg.OperationalError as error:
-        output.error(f"Cannot reach PostgreSQL (is ./start.sh running?): {error}")
-        return 1
-    except ValueError as error:
-        output.error(f"Delete failed: {error}")
-        return 1
+    checksum = question_set_checksum(args.checksum)
+    with _open_store(get_settings()) as store:
+        question_set = store.find_question_set(checksum)
+        count = store.count_questions(question_set.sha)
+        output.info(f"Question set {question_set.sha[:12]}")
+        output.info(f"name: {question_set.name or '-'}")
+        output.info(f"link: {question_set.link}")
+        output.info(f"questions: {count}")
+        if not _confirmed(
+            f"Permanently delete this question set and its {count} questions?"
+        ):
+            output.warning("Delete cancelled.")
+            return 1
+        store.delete_question_set(question_set.sha)
     output.success(
         f"Deleted question set {question_set.sha[:12]} and its {count} questions."
     )
@@ -186,15 +162,7 @@ def _fill_run(
     settings: Settings,
 ) -> str:
     """Load, store, chunk and index the source; return the run's final status."""
-    source = resolve_source(
-        args.source,
-        max_age_days=settings.cache_max_age_days,
-        max_retries=settings.model_max_retries,
-        timeout_seconds=settings.model_request_timeout_seconds,
-    )
-    if source != Path(args.source):
-        output.success(f"Cached: {source}")
-
+    source = _resolve(args.source, settings)
     documents = template.load(source)
     chunks_by_document: dict[str, list[Chunk]] | None
     chunk_note = ""
@@ -219,24 +187,21 @@ def _fill_run(
     )
     if chunks_by_document is None:
         output.warning(chunk_note)
-        return "documents_stored"
+        return RunStatus.DOCUMENTS_STORED
     chunks = [c for group in chunks_by_document.values() for c in group]
     output.success(f"Chunked into {len(chunks)} chunks (in memory)")
     if not chunks:
-        return "documents_stored"
+        return RunStatus.DOCUMENTS_STORED
     _index(setup, run_id, corpus_version, chunks, store, settings)
-    return "complete"
+    return RunStatus.COMPLETE
 
 
 def _abort_run(run_id: str, store: ProvenanceStore, settings: Settings) -> None:
     """Mark a run failed and drop whatever it had already indexed."""
-    store.finish_run(run_id, "failed")
+    store.finish_run(run_id, RunStatus.FAILED)
     try:
-        index = QdrantIndex(settings.qdrant_url, settings.qdrant_api_key)
-        try:
+        with _open_index(settings) as index:
             index.delete_collection(run_collection(run_id))
-        finally:
-            index.close()
     except Exception as error:
         output.warning(f"Could not drop the partial collection: {error}")
 
@@ -255,20 +220,19 @@ def _index(
         f"Embedding {len(chunks)} chunks with {profile.provider}/{profile.model} "
         f"(batch size {settings.embedding_batch_size})..."
     )
-    index = QdrantIndex(settings.qdrant_url, settings.qdrant_api_key)
-    try:
-        with output.embedding_progress(len(chunks)) as on_progress:
-            result = index_chunks(
-                chunks,
-                setup,
-                run_id,
-                corpus_version,
-                embedder,
-                index,
-                on_progress=on_progress,
-            )
-    finally:
-        index.close()
+    with (
+        _open_index(settings) as index,
+        output.embedding_progress(len(chunks)) as on_progress,
+    ):
+        result = index_chunks(
+            chunks,
+            setup,
+            run_id,
+            corpus_version,
+            embedder,
+            index,
+            on_progress=on_progress,
+        )
     state = "created" if result.created_collection else "existing"
     output.success(
         f"Qdrant collection {result.collection} ({state}, "
@@ -290,96 +254,60 @@ def _select_run(args: argparse.Namespace, store: ProvenanceStore) -> Run:
 
 
 def _query(args: argparse.Namespace) -> int:
+    if args.setup is not None:
+        get_setup(args.setup)
     settings = get_settings()
     output.query_header(args.query, args.top_k)
-    try:
-        with ProvenanceStore(
-            settings.postgres_dsn, settings.provenance_schema
-        ) as store:
-            if args.setup is not None:
-                get_setup(args.setup)
-            run = _select_run(args, store)
-            embedder = get_embedder(settings, get_setup(run.setup_id).embedding)
-            index = QdrantIndex(settings.qdrant_url, settings.qdrant_api_key)
-            try:
-                result = search_run(args.query, run, embedder, index, store, args.top_k)
-            finally:
-                index.close()
-    except psycopg.OperationalError as error:
-        output.error(f"Cannot reach PostgreSQL (is ./start.sh running?): {error}")
-        return 1
-    except (ValueError, EmbeddingError) as error:
-        output.error(f"Query failed: {error}")
-        return 1
+    with _open_store(settings) as store, _open_index(settings) as index:
+        run = _select_run(args, store)
+        embedder = get_embedder(settings, get_setup(run.setup_id).embedding)
+        result = search_run(args.query, run, embedder, index, store, args.top_k)
     output.passages(result.passages)
     return 0
 
 
 def _evaluate(args: argparse.Namespace) -> int:
+    if args.setup is not None:
+        get_setup(args.setup)
     path = Path(args.questions)
     questions = load_questions(path)
     settings = get_settings()
     top_k = DEFAULT_TOP_K if args.top_k is None else args.top_k
     limit = output.limit_label(top_k, args.token_budget)
     output.info(f"Questions: {path} ({len(questions)} questions), limit {limit}")
-    try:
-        with ProvenanceStore(
-            settings.postgres_dsn, settings.provenance_schema
-        ) as store:
-            if args.setup is not None:
-                get_setup(args.setup)
-            run = _select_run(args, store)
-            setup = get_setup(run.setup_id)
-            index = QdrantIndex(settings.qdrant_url, settings.qdrant_api_key)
-            try:
-                report = evaluate_run(
-                    questions,
-                    run,
-                    setup,
-                    get_embedder(settings, setup.embedding),
-                    index,
-                    store,
-                    top_k,
-                    args.token_budget,
-                )
-            finally:
-                index.close()
-            evaluation_id = store.save_evaluation(
-                report.run_id,
-                str(path),
-                source_checksum(path),
-                report.top_k,
-                report.summary,
-                result_details(report),
-                report.token_budget,
-            )
-    except psycopg.OperationalError as error:
-        output.error(f"Cannot reach PostgreSQL (is ./start.sh running?): {error}")
-        return 1
-    except (ValueError, EmbeddingError) as error:
-        output.error(f"Evaluation failed: {error}")
-        return 1
+    with _open_store(settings) as store, _open_index(settings) as index:
+        run = _select_run(args, store)
+        setup = get_setup(run.setup_id)
+        report = evaluate_run(
+            questions,
+            run,
+            setup,
+            get_embedder(settings, setup.embedding),
+            index,
+            store,
+            top_k,
+            args.token_budget,
+        )
+        evaluation_id = store.save_evaluation(
+            report.run_id,
+            str(path),
+            source_checksum(path),
+            report.top_k,
+            report.summary,
+            result_details(report),
+            report.token_budget,
+        )
     output.evaluation_report(report)
     output.success(f"Saved evaluation {evaluation_id}")
     return 0
 
 
 def _evaluations(args: argparse.Namespace) -> int:
-    settings = get_settings()
-    try:
-        with ProvenanceStore(
-            settings.postgres_dsn, settings.provenance_schema
-        ) as store:
-            run_id = None
-            if args.run_id is not None or args.run_name is not None:
-                run_id = find_run(store, args.run_id, args.run_name).run_id
-            found = store.list_evaluations(run_id)
-    except psycopg.OperationalError as error:
-        output.error(f"Cannot reach PostgreSQL (is ./start.sh running?): {error}")
-        return 1
-    except ValueError as error:
-        output.error(str(error))
-        return 1
+    with _open_store(get_settings()) as store:
+        run_id = None
+        if args.run_id is not None or args.run_name is not None:
+            run_id = find_run(store, args.run_id, args.run_name).run_id
+        found = store.list_evaluations(run_id)
     if not found:
         output.warning("No evaluations yet; use `raglab evaluate`.")
         return 0
@@ -388,18 +316,8 @@ def _evaluations(args: argparse.Namespace) -> int:
 
 
 def _compare(args: argparse.Namespace) -> int:
-    settings = get_settings()
-    try:
-        with ProvenanceStore(
-            settings.postgres_dsn, settings.provenance_schema
-        ) as store:
-            selected = select_evaluations(store, args.eval_ids)
-    except psycopg.OperationalError as error:
-        output.error(f"Cannot reach PostgreSQL (is ./start.sh running?): {error}")
-        return 1
-    except ValueError as error:
-        output.error(f"Comparison failed: {error}")
-        return 1
+    with _open_store(get_settings()) as store:
+        selected = select_evaluations(store, args.eval_ids)
     output.evaluations_table(selected)
     output.comparison_table(selected)
     for message in comparison_warnings(selected):
@@ -408,15 +326,8 @@ def _compare(args: argparse.Namespace) -> int:
 
 
 def _runs(_: argparse.Namespace) -> int:
-    settings = get_settings()
-    try:
-        with ProvenanceStore(
-            settings.postgres_dsn, settings.provenance_schema
-        ) as store:
-            output.runs_table(store.list_runs())
-    except psycopg.OperationalError as error:
-        output.error(f"Cannot reach PostgreSQL (is ./start.sh running?): {error}")
-        return 1
+    with _open_store(get_settings()) as store:
+        output.runs_table(store.list_runs())
     return 0
 
 
@@ -452,51 +363,42 @@ def _reset_all(store: ProvenanceStore, settings: Settings) -> int:
     ):
         output.warning("Reset cancelled.")
         return 1
-    index = QdrantIndex(settings.qdrant_url, settings.qdrant_api_key)
-    deleted = 0
-    try:
-        for run in runs:
-            reset_run(run, index, store)
-            deleted += 1
-    except Exception as error:
-        output.error(f"Reset stopped after {deleted} of {len(runs)} runs: {error}")
-        return 1
-    finally:
-        index.close()
+    with _open_index(settings) as index:
+        for deleted, run in enumerate(runs):
+            try:
+                reset_run(run, index, store)
+            except Exception as error:
+                output.error(
+                    f"Reset stopped after {deleted} of {len(runs)} runs: {error}"
+                )
+                return 1
     output.success(f"Deleted {summary}.")
+    return 0
+
+
+def _reset_one(run: Run, store: ProvenanceStore, settings: Settings) -> int:
+    """Delete one run after a yes answer."""
+    output.selected_run(run)
+    evaluations = store.count_evaluations(run.run_id)
+    if not _confirmed(
+        f"Permanently delete this {run.status} run, its {run.points} points "
+        f"and {evaluations} evaluations?"
+    ):
+        output.warning("Reset cancelled.")
+        return 1
+    with _open_index(settings) as index:
+        reset_run(run, index, store)
+    output.success(f"Run {run.run_id} and its evaluations deleted.")
     return 0
 
 
 def _reset(args: argparse.Namespace) -> int:
     settings = get_settings()
-    try:
-        with ProvenanceStore(
-            settings.postgres_dsn, settings.provenance_schema
-        ) as store:
-            if args.all:
-                return _reset_all(store, settings)
-            run = find_run(store, args.run_id, args.run_name)
-            output.selected_run(run)
-            evaluations = store.count_evaluations(run.run_id)
-            if not _confirmed(
-                f"Permanently delete this {run.status} run, its {run.points} points "
-                f"and {evaluations} evaluations?"
-            ):
-                output.warning("Reset cancelled.")
-                return 1
-            index = QdrantIndex(settings.qdrant_url, settings.qdrant_api_key)
-            try:
-                reset_run(run, index, store)
-            finally:
-                index.close()
-    except psycopg.OperationalError as error:
-        output.error(f"Cannot reach PostgreSQL (is ./start.sh running?): {error}")
-        return 1
-    except ValueError as error:
-        output.error(f"Reset failed: {error}")
-        return 1
-    output.success(f"Run {run.run_id} and its evaluations deleted.")
-    return 0
+    with _open_store(settings) as store:
+        if args.all:
+            return _reset_all(store, settings)
+        run = find_run(store, args.run_id, args.run_name)
+        return _reset_one(run, store, settings)
 
 
 def _not_implemented(args: argparse.Namespace) -> int:
@@ -523,58 +425,77 @@ def _positive(value: str) -> int:
     return number
 
 
-def build_parser() -> argparse.ArgumentParser:
-    """Build the CLI parser without executing commands."""
-    parser = argparse.ArgumentParser(prog="raglab")
-    commands = parser.add_subparsers(dest="command", required=True)
+Commands: TypeAlias = "argparse._SubParsersAction[argparse.ArgumentParser]"
 
-    setups_parser = commands.add_parser("setups", help="List predefined setups.")
-    setups_parser.set_defaults(handler=_print_setups)
 
-    templates_parser = commands.add_parser(
-        "templates", help="List ingestion templates."
+def _command(
+    commands: Commands,
+    name: str,
+    handler: Callable[[argparse.Namespace], int],
+    help: str,
+    *,
+    failure: str = "Command",
+    allow_abbrev: bool = True,
+) -> argparse.ArgumentParser:
+    """Add a subcommand; `failure` names it in the error message `main` prints."""
+    parser = commands.add_parser(name, help=help, allow_abbrev=allow_abbrev)
+    parser.set_defaults(handler=handler, failure=failure)
+    return parser
+
+
+def _add_ingest_commands(commands: Commands) -> None:
+    ingest = _command(
+        commands, "ingest", _ingest, "Ingest source data.", failure="Ingest"
     )
-    templates_parser.set_defaults(handler=_print_templates)
-
-    ingest_parser = commands.add_parser("ingest", help="Ingest source data.")
-    ingest_parser.add_argument("source")
-    ingest_parser.add_argument("--template", required=True)
-    ingest_parser.add_argument("--setup", required=True)
-    ingest_parser.add_argument("--run-name", help="Unique name for this run.")
-    ingest_parser.add_argument(
+    ingest.add_argument("source")
+    ingest.add_argument("--template", required=True)
+    ingest.add_argument("--setup", required=True)
+    ingest.add_argument("--run-name", help="Unique name for this run.")
+    ingest.add_argument(
         "--verbose", action="store_true", help="List every loaded document."
     )
-    ingest_parser.set_defaults(handler=_ingest)
 
-    questions_parser = commands.add_parser(
-        "ingest-questions", help="Store a set of questions."
+    questions = _command(
+        commands,
+        "ingest-questions",
+        _ingest_questions,
+        "Store a set of questions.",
+        failure="Question import",
     )
-    questions_parser.add_argument("source")
-    questions_parser.add_argument("--template", required=True)
-    questions_parser.set_defaults(handler=_ingest_questions)
+    questions.add_argument("source")
+    questions.add_argument("--template", required=True)
 
-    delete_questions_parser = commands.add_parser(
+    delete = _command(
+        commands,
         "delete-question-set",
-        help="Delete one question set and its questions.",
+        _delete_question_set,
+        "Delete one question set and its questions.",
+        failure="Delete",
     )
-    delete_questions_parser.add_argument(
+    delete.add_argument(
         "checksum",
         help="Checksum printed by ingest-questions, or a longer prefix.",
     )
-    delete_questions_parser.set_defaults(handler=_delete_question_set)
 
-    query_parser = commands.add_parser("query", help="Query an indexed run.")
-    query_parser.add_argument("query")
-    _add_run_selection(query_parser, setup=True)
-    query_parser.add_argument("--top-k", type=int, default=5)
-    query_parser.set_defaults(handler=_query)
 
-    evaluate_parser = commands.add_parser(
-        "evaluate", help="Evaluate retrieval against labelled questions."
+def _add_search_commands(commands: Commands) -> None:
+    query = _command(
+        commands, "query", _query, "Query an indexed run.", failure="Query"
     )
-    _add_run_selection(evaluate_parser, setup=True)
-    evaluate_parser.add_argument("--questions", required=True)
-    limits = evaluate_parser.add_mutually_exclusive_group()
+    query.add_argument("query")
+    _add_run_selection(query, setup=True)
+    query.add_argument("--top-k", type=int, default=5)
+
+    evaluate = _command(
+        commands,
+        "evaluate",
+        _evaluate,
+        "Evaluate retrieval against labelled questions.",
+        failure="Evaluation",
+    )
+    _add_run_selection(evaluate, setup=True)
+    evaluate.add_argument("--questions", required=True)
+    limits = evaluate.add_mutually_exclusive_group()
     # No argparse default: it would hide "--top-k 5" given with a budget.
     limits.add_argument("--top-k", type=_positive, help="Results per question.")
     limits.add_argument(
@@ -582,49 +503,75 @@ def build_parser() -> argparse.ArgumentParser:
         type=_positive,
         help="Tokens of retrieved text per question, instead of --top-k.",
     )
-    evaluate_parser.set_defaults(handler=_evaluate)
 
-    evaluations_parser = commands.add_parser(
-        "evaluations", help="List saved evaluations."
+
+def _add_evaluation_commands(commands: Commands) -> None:
+    evaluations = _command(
+        commands,
+        "evaluations",
+        _evaluations,
+        "List saved evaluations.",
+        failure="Listing",
     )
-    run_filter = evaluations_parser.add_mutually_exclusive_group()
+    run_filter = evaluations.add_mutually_exclusive_group()
     run_filter.add_argument("--run-id", help="Only this run's evaluations.")
     run_filter.add_argument("--run-name", help="Only this run's evaluations.")
-    evaluations_parser.set_defaults(handler=_evaluations)
 
-    compare_parser = commands.add_parser(
+    compare = _command(
+        commands,
         "compare",
-        help="Compare saved evaluations side by side.",
+        _compare,
+        "Compare saved evaluations side by side.",
+        failure="Comparison",
         # Otherwise "--eval-id" would pass as "--eval-ids" and keep one value.
         allow_abbrev=False,
     )
-    compare_parser.add_argument(
+    compare.add_argument(
         "--eval-ids",
         nargs="+",
         required=True,
         metavar="ID",
         help="Two or more evaluation IDs, full or their start.",
     )
-    compare_parser.set_defaults(handler=_compare)
 
-    runs_parser = commands.add_parser("runs", help="List ingest runs.")
-    runs_parser.set_defaults(handler=_runs)
 
-    status_parser = commands.add_parser("status", help="Show index status.")
-    status_parser.set_defaults(handler=_not_implemented)
+def _add_run_commands(commands: Commands) -> None:
+    _command(commands, "runs", _runs, "List ingest runs.")
+    _command(commands, "status", _not_implemented, "Show index status.")
+    reset = _command(
+        commands, "reset", _reset, "Permanently delete runs.", failure="Reset"
+    )
+    group = _add_run_selection(reset, setup=False)
+    group.add_argument("--all", action="store_true", help="Delete every run.")
 
-    reset_parser = commands.add_parser("reset", help="Permanently delete runs.")
-    reset_group = _add_run_selection(reset_parser, setup=False)
-    reset_group.add_argument("--all", action="store_true", help="Delete every run.")
-    reset_parser.set_defaults(handler=_reset)
+
+def build_parser() -> argparse.ArgumentParser:
+    """Build the CLI parser without executing commands."""
+    parser = argparse.ArgumentParser(prog="raglab")
+    commands = parser.add_subparsers(dest="command", required=True)
+    _command(commands, "setups", _print_setups, "List predefined setups.")
+    _command(commands, "templates", _print_templates, "List ingestion templates.")
+    _add_ingest_commands(commands)
+    _add_search_commands(commands)
+    _add_evaluation_commands(commands)
+    _add_run_commands(commands)
     return parser
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Run a CLI command and return its exit status."""
+    """Run a CLI command and return its exit status.
+
+    Expected failures of any command are reported here, in one place.
+    """
     args = build_parser().parse_args(argv)
     handler: Callable[[argparse.Namespace], int] = args.handler
-    return handler(args)
+    try:
+        return handler(args)
+    except psycopg.OperationalError as error:
+        output.error(f"Cannot reach PostgreSQL (is ./start.sh running?): {error}")
+    except (ValueError, EmbeddingError, OSError) as error:
+        output.error(f"{args.failure} failed: {error}")
+    return 1
 
 
 if __name__ == "__main__":

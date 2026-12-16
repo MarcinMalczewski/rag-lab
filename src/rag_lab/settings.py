@@ -17,7 +17,8 @@ class Settings(BaseSettings):
     qdrant_api_key: str | None = None
 
     postgres_user: str = "raglab"
-    postgres_password: str = "raglab"
+    # A secret: set POSTGRES_PASSWORD in the environment or `.env`.
+    postgres_password: str | None = None
     postgres_db: str = "raglab"
     postgres_host: str = "localhost"
     postgres_port: int = 5433
@@ -34,10 +35,10 @@ class Settings(BaseSettings):
     @property
     def postgres_dsn(self) -> str:
         """Connection string for the PostgreSQL provenance store."""
+        password = f":{quote(self.postgres_password)}" if self.postgres_password else ""
         return (
-            f"postgresql://{quote(self.postgres_user)}:"
-            f"{quote(self.postgres_password)}@{self.postgres_host}:"
-            f"{self.postgres_port}/{self.postgres_db}"
+            f"postgresql://{quote(self.postgres_user)}{password}@"
+            f"{self.postgres_host}:{self.postgres_port}/{self.postgres_db}"
         )
 
 

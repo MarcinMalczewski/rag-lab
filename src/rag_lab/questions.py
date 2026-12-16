@@ -8,6 +8,8 @@ from urllib.parse import urlparse
 
 import pyarrow.parquet as pq
 
+from rag_lab.templates import required_text
+
 
 @dataclass(frozen=True)
 class QuestionSet:
@@ -89,20 +91,6 @@ class QuestionTemplate(Protocol):
         ...
 
 
-def _required_text(row: dict[str, Any], name: str, location: str) -> str:
-    """Return a non-empty string field, unchanged.
-
-    Rejects a missing value, a non-string, and a blank or whitespace-only string.
-
-    >>> _required_text({"question": " Why? "}, "question", "row")
-    ' Why? '
-    """
-    value = row.get(name)
-    if not isinstance(value, str) or not value.strip():
-        raise ValueError(f"{location}: '{name}' must be a non-empty string")
-    return value
-
-
 def _present_field(row: dict[str, Any], names: tuple[str, ...], location: str) -> str:
     """Return the first present field among names.
 
@@ -114,8 +102,8 @@ def _present_field(row: dict[str, Any], names: tuple[str, ...], location: str) -
     """
     for name in names:
         if name in row:
-            return _required_text(row, name, location)
-    return _required_text(row, names[0], location)
+            return required_text(row, name, location)
+    return required_text(row, names[0], location)
 
 
 def _present_column(columns: set[str], names: tuple[str, ...], source: Path) -> str:

@@ -12,6 +12,20 @@ import pyarrow.parquet as pq
 from rag_lab.documents import Document
 
 
+def required_text(row: dict[str, Any], name: str, location: str) -> str:
+    """Return a non-empty string field, unchanged.
+
+    Rejects a missing value, a non-string, and a blank or whitespace-only string.
+
+    >>> required_text({"question": " Why? "}, "question", "row")
+    ' Why? '
+    """
+    value = row.get(name)
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{location}: '{name}' must be a non-empty string")
+    return value
+
+
 class IngestionTemplate(Protocol):
     """Adapter that converts one input format into normalized documents."""
 
@@ -65,8 +79,8 @@ class JsonlDocumentsTemplate:
             raise ValueError(f"{location}: invalid JSON ({error.msg})") from error
         if not isinstance(row, dict):
             raise ValueError(f"{location}: expected a JSON object")
-        document_id = self._required_text(row, self.id_field, location)
-        text = self._required_text(row, self.text_field, location)
+        document_id = required_text(row, self.id_field, location)
+        text = required_text(row, self.text_field, location)
         title = row.get(self.title_field)
         metadata = row.get(self.metadata_field, {})
         if title is not None and not isinstance(title, str):
@@ -74,13 +88,6 @@ class JsonlDocumentsTemplate:
         if not isinstance(metadata, dict):
             raise ValueError(f"{location}: '{self.metadata_field}' must be an object")
         return Document(document_id, text, title, metadata)
-
-    @staticmethod
-    def _required_text(row: dict[str, Any], name: str, location: str) -> str:
-        value = row.get(name)
-        if not isinstance(value, str) or not value.strip():
-            raise ValueError(f"{location}: '{name}' must be a non-empty string")
-        return value
 
 
 @dataclass(frozen=True)
@@ -116,10 +123,8 @@ class ParquetDocumentsTemplate:
         seen: set[str] = set()
         for number, row in enumerate(rows, start=1):
             location = f"{source}:{number}"
-            document_id = JsonlDocumentsTemplate._required_text(
-                row, self.id_field, location
-            )
-            text = JsonlDocumentsTemplate._required_text(row, self.text_field, location)
+            document_id = required_text(row, self.id_field, location)
+            text = required_text(row, self.text_field, location)
             title = self._title(row, location)
             if document_id in seen:
                 raise ValueError(f"{location}: duplicate id '{document_id}'")

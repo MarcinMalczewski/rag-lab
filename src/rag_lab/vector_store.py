@@ -2,7 +2,7 @@
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Self
 
 from qdrant_client import QdrantClient
 from qdrant_client.http import models
@@ -40,6 +40,12 @@ class QdrantIndex:
 
     def __init__(self, url: str, api_key: str | None = None) -> None:
         self._client = QdrantClient(url=url, api_key=api_key or None)
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.close()
 
     def close(self) -> None:
         self._client.close()

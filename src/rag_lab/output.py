@@ -21,7 +21,7 @@ from rich.text import Text
 from rag_lab.chunks import Chunk
 from rag_lab.documents import Document
 from rag_lab.evaluation import EvaluationReport, QuestionResult
-from rag_lab.provenance import Evaluation, Run
+from rag_lab.provenance import Evaluation, Run, RunStatus
 from rag_lab.retrieval import Passage
 from rag_lab.setups import Setup
 from rag_lab.templates import IngestionTemplate
@@ -149,7 +149,11 @@ def runs_table(runs: Sequence[Run]) -> None:
     table.add_column("Started")
     table.add_column("Points", justify="right")
     for run in runs:
-        style = {"complete": "success", "failed": "error"}.get(run.status, "muted")
+        styles: dict[str, str] = {
+            RunStatus.COMPLETE: "success",
+            RunStatus.FAILED: "error",
+        }
+        style = styles.get(run.status, "muted")
         _add_row(
             table,
             Text(run.name or "-"),

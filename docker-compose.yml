@@ -10,7 +10,7 @@ services:
     image: postgres:17
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-raglab}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-raglab}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: ${POSTGRES_DB:-raglab}
     ports:
       - "${POSTGRES_PORT:-5433}:5432"
@@ -30,7 +30,7 @@ services:
       ADMINER_DEFAULT_SERVER: postgres
       ADMINER_DRIVER: pgsql
       ADMINER_USERNAME: ${POSTGRES_USER:-raglab}
-      ADMINER_PASSWORD: ${POSTGRES_PASSWORD:-raglab}
+      ADMINER_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       ADMINER_DATABASE: ${POSTGRES_DB:-raglab}
     volumes:
       - ./docker/adminer-login.php:/var/www/html/plugins-enabled/login.php:ro

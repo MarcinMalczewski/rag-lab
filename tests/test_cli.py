@@ -466,3 +466,25 @@ def test_delete_question_set_rejects_a_short_checksum(capsys: object) -> None:
 
     assert status == 1
     assert "at least 12 hexadecimal characters" in output
+
+
+@pytest.mark.parametrize(
+    ("arguments", "message"),
+    [
+        (
+            ["evaluate", "--run-id", "x", "--questions", "no-such-file.jsonl"],
+            "Evaluation failed:",
+        ),
+        (
+            ["ingest-questions", "no-such-file.jsonl", "--template", "jsonl-questions"],
+            "Question import failed:",
+        ),
+    ],
+)
+def test_a_missing_file_is_reported_without_a_traceback(
+    arguments: list[str], message: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(arguments) == 1
+
+    output = capsys.readouterr().out
+    assert message in output and "no-such-file.jsonl" in output

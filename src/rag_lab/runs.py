@@ -2,7 +2,7 @@
 
 import re
 
-from rag_lab.provenance import ProvenanceStore, Run
+from rag_lab.provenance import ProvenanceStore, Run, RunStatus
 from rag_lab.vector_store import QdrantIndex, run_collection
 
 _RUN_NAME = re.compile(r"[a-z0-9_-]+")
@@ -54,7 +54,7 @@ def searchable_run(
             )
         return run
     run = find_run(store, run_id, run_name)
-    if run.status != "complete":
+    if run.status != RunStatus.COMPLETE:
         raise ValueError(
             f"Run {run.run_id} has status '{run.status}'; "
             "only complete runs can be searched."

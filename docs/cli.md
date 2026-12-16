@@ -33,6 +33,9 @@ uv sync                # install dependencies (once)
 ./start.sh             # start Qdrant, PostgreSQL and Adminer; creates .env if missing
 ```
 
+`.env` must set `POSTGRES_PASSWORD`; there is no built-in default. A new `.env`
+copied from `.env.example` has a placeholder that you should change.
+
 Adminer, a web page for browsing the database, is at <http://localhost:8080> and
 logs in with the `POSTGRES_*` values from `.env`.
 

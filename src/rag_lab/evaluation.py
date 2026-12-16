@@ -64,6 +64,21 @@ class EvaluationReport:
     token_budget: int | None = None
 
 
+def _question_from_row(row: dict[str, Any]) -> Question:
+    relevant = tuple(
+        Span(
+            str(item["document_id"]),
+            int(item["start_char"]),
+            int(item["end_char"]),
+            item.get("text"),
+        )
+        for item in row["relevant"]
+    )
+    return Question(
+        str(row["id"]), str(row.get("group", "-")), str(row["question"]), relevant
+    )
+
+
 def load_questions(path: Path) -> list[Question]:
     """Read a questions JSONL file, reporting the line of any problem."""
     questions: list[Question] = []
@@ -73,27 +88,14 @@ def load_questions(path: Path) -> list[Question]:
             continue
         where = f"{path}:{number}"
         try:
-            row = json.loads(line)
-            relevant = tuple(
-                Span(
-                    str(item["document_id"]),
-                    int(item["start_char"]),
-                    int(item["end_char"]),
-                    item.get("text"),
-                )
-                for item in row["relevant"]
-            )
-            question = Question(
-                str(row["id"]),
-                str(row.get("group", "-")),
-                str(row["question"]),
-                relevant,
-            )
+            question = _question_from_row(json.loads(line))
         except (json.JSONDecodeError, KeyError, TypeError, ValueError) as error:
             raise ValueError(f"{where}: invalid question ({error!r})") from error
         if not question.text.strip():
             raise ValueError(f"{where}: empty question")
-        if any(s.start_char < 0 or s.end_char <= s.start_char for s in relevant):
+        if any(
+            s.start_char < 0 or s.end_char <= s.start_char for s in question.relevant
+        ):
             raise ValueError(f"{where}: span needs 0 <= start_char < end_char")
         if question.id in seen:
             raise ValueError(f"{where}: duplicate id '{question.id}'")
